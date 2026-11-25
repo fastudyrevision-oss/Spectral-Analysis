@@ -31,6 +31,8 @@ from src.gui.gui_utils import (
     show_error, show_info,
     on_copy_table_clicked,
     PeakHoverAnnotator,
+    StepHeaderWithInstructions,
+    CollapsibleSection,
 )
 from src.gui.theme import (
     primary_button_style, instruction_banner_style, step_title_font,
@@ -98,18 +100,9 @@ class Step2Widget(QWidget):
         panel = QWidget()
         layout = QVBoxLayout()
         
-        # Title
-        title = QLabel("Step 2: Automatic Peaks Detection")
-        title_font = QFont()
-        title_font.setBold(True)
-        title_font.setPointSize(12)
-        title.setFont(title_font)
-        title.setStyleSheet(step_title_font(13))
-        layout.addWidget(title)
-        self._title_label = title
-
-        # Instructions
-        instructions = QLabel(
+        # Title & Collapsible Instructions
+        self._header = StepHeaderWithInstructions(
+            "Step 2: Automatic Peaks Detection",
             "Instructions:\n"
             "1. Load a spectrum file — either:\n"
             "   • The corrected output from Step 1 ('SG_ALS_LIBS_processed.csv' — Wavelength + Corrected columns), or\n"
@@ -121,12 +114,11 @@ class Step2Widget(QWidget):
             "   • Baseline K: noise sensitivity — higher K = fewer peaks detected.\n"
             "3. Click 'Detect Peaks' — results shown on plot and in table.\n"
             "4. Detected peaks are automatically forwarded to Step 3 and UPRSA in-memory.\n"
-            "   • Optional: Click 'Save Results' to export detected peaks CSV and plot PNG."
+            "   • Optional: Click 'Save Results' to export detected peaks CSV and plot PNG.",
         )
-        instructions.setWordWrap(True)
-        instructions.setStyleSheet(instruction_banner_style())
-        layout.addWidget(instructions)
-        self._instructions_label = instructions
+        layout.addWidget(self._header)
+        self._title_label = self._header.title_label
+        self._instructions_label = self._header.instructions_label
 
         # File selection
         file_group = QGroupBox("Input File")
@@ -163,9 +155,10 @@ class Step2Widget(QWidget):
         file_group.setLayout(file_layout)
         layout.addWidget(file_group)
         
-        # Parameters group
-        params_group = QGroupBox("Parameters")
+        # Parameters section (collapsible)
+        self._params_section = CollapsibleSection("Parameters / Advanced Settings")
         params_layout = QVBoxLayout()
+        params_layout.setContentsMargins(0, 0, 0, 0)
         
         self.height_control = ParameterControl(
             "Height Multiplier", 0.5, 5.0, STEP2_PARAMS['HEIGHT_MULTIPLIER'], 
@@ -190,11 +183,8 @@ class Step2Widget(QWidget):
             step=0.1, decimals=1
         )
         params_layout.addWidget(self.baseline_k_control)
-        
-        params_group.setLayout(params_layout)
-        layout.addWidget(params_group)
 
-        # Reset defaults button — makes it obvious when params drift
+        # Reset defaults button — inside collapsible settings so it stays with params
         reset_btn = QPushButton("↺  Reset to Defaults")
         reset_btn.setToolTip(
             f"Reset: Height={STEP2_PARAMS['HEIGHT_MULTIPLIER']}, "
@@ -203,7 +193,10 @@ class Step2Widget(QWidget):
             f"K={STEP2_PARAMS['BASELINE_K']}"
         )
         reset_btn.clicked.connect(self._on_reset_params)
-        layout.addWidget(reset_btn)
+        params_layout.addWidget(reset_btn)
+
+        self._params_section.setContentLayout(params_layout)
+        layout.addWidget(self._params_section)
         
         # Process button
         self.process_button = QPushButton("🔍  Detect Peaks")
@@ -363,9 +356,9 @@ class Step2Widget(QWidget):
         else:
             self._hover_annotator.update_theme()
             self.canvas.draw()
-        # Refresh inline-styled labels
-        self._title_label.setStyleSheet(step_title_font(13))
-        self._instructions_label.setStyleSheet(instruction_banner_style())
+        # Refresh inline-styled labels & header
+        self._header.apply_theme()
+        self._params_section.apply_theme()
         style_toolbar(self.toolbar)
 
     # ──────────────────────────────────────────────────────────────────────

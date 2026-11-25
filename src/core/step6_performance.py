@@ -9,7 +9,7 @@ structures for the four scientific visualisations (Fig 7, 11, 12, 14 styles).
 
 from __future__ import annotations
 
-from typing import TypedDict
+from typing import TypedDict, Any
 
 import numpy as np
 import pandas as pd
@@ -20,15 +20,28 @@ from src.exceptions import ProcessingError
 logger = setup_logger(__name__)
 
 
+def _extract_element(match_obj: Any) -> str | None:
+    """Return a cleaned element name from a NIST match object, or None if invalid/NaN."""
+    raw = getattr(match_obj, "element", None) or getattr(match_obj, "matched_element", None)
+    if raw is None or pd.isna(raw):
+        return None
+    s = str(raw).strip()
+    if not s or s.lower() in ("nan", "none", "—"):
+        return None
+    return s
+
+
 # ---------------------------------------------------------------------------
 # TypedDicts — data models
 # ---------------------------------------------------------------------------
 
-class PipelineStages(TypedDict):
+class PipelineStages(TypedDict, total=False):
     """Counts of peaks surviving each pipeline stage."""
     stage1_detected: int
     stage2_nist_matched: int
     stage3_ranked: int
+    stage_uprsa_accepted: int   # Unassigned peaks accepted by UPRSA (PQI >= threshold)
+    stage_uprsa_unassigned: int # Total unassigned peaks evaluated by UPRSA
     stage4_validated: int
     stage5_confirmed: int
     elements_ranked: int       # unique elements in Step 4 ranking
@@ -86,6 +99,7 @@ class PerformanceCalculator:
         analysis_results=None,
         validation_results=None,
         processed_data=None,
+        uprsa_result=None,
     ) -> PerformanceResults:
         """
         Compute all Step 6 performance metrics from upstream step data.
@@ -150,12 +164,15 @@ class PerformanceCalculator:
         if has_peaks and has_matches and has_analysis and has_validation:
             try:
                 counts = self._compute_stage_counts(
-                    detected_peaks, matches, analysis_results, validation_results
+                    detected_peaks, matches, analysis_results, validation_results,
+                    uprsa_result=uprsa_result, processed_data=processed_data,
                 )
                 pipeline_stages = PipelineStages(
                     stage1_detected=counts.get("stage1", 0),
                     stage2_nist_matched=counts.get("stage2", 0),
                     stage3_ranked=counts.get("stage3", 0),
+                    stage_uprsa_accepted=counts.get("stage_uprsa", 0),
+                    stage_uprsa_unassigned=counts.get("stage_uprsa_unassigned", 0),
                     stage4_validated=counts.get("stage4", 0),
                     stage5_confirmed=counts.get("stage5", 0),
                     elements_ranked=counts.get("elements_ranked", 0),
@@ -306,9 +323,11 @@ class PerformanceCalculator:
         matches,
         analysis_results: dict,
         validation_results: pd.DataFrame,
+        uprsa_result: Any = None,
+        processed_data: Any = None,
     ) -> dict[str, int]:
         """
-        Derive the five pipeline-stage peak counts.
+        Derive the pipeline-stage peak counts (including UPRSA unassigned peak recovery).
 
         Parameters
         ----------
@@ -320,11 +339,15 @@ class PerformanceCalculator:
             Must contain ``ranking_df`` with an ``Element`` column.
         validation_results : pd.DataFrame
             Must contain ``Validation_Coefficient`` column.
+        uprsa_result : UPRSAResult | None, optional
+            Result from UPRSA (contains accepted/unassigned counts).
+        processed_data : ProcessedSpectra | None, optional
+            Step 1 processed spectrum (used if UPRSA needs on-the-fly evaluation).
 
         Returns
         -------
         dict[str, int]
-            Keys: ``stage1`` … ``stage5``.
+            Keys: ``stage1`` … ``stage5``, ``stage_uprsa``, ``stage_uprsa_unassigned``.
         """
         stage1 = len(detected_peaks)
 
@@ -347,7 +370,7 @@ class PerformanceCalculator:
                 ranked_elements = set(ranking_df["Element"].dropna().unique())
         ranked_wls: set[float] = set()
         for m in matches:
-            elem = getattr(m, "element", None) or getattr(m, "matched_element", None)
+            elem = _extract_element(m)
             wl = getattr(m, "observed_wl", None) or getattr(m, "wavelength", None) or getattr(m, "peak_wavelength", None)
             if elem in ranked_elements and wl is not None:
                 ranked_wls.add(float(wl))
@@ -394,8 +417,7 @@ class PerformanceCalculator:
                 ref_wl_to_elements: dict[float, set[str]] = {}
                 obs_wl_to_elements: dict[float, set[str]] = {}
                 for m in matches:
-                    elem = (getattr(m, "element", None)
-                            or getattr(m, "matched_element", None))
+                    elem = _extract_element(m)
                     if elem not in ranked_elements:
                         continue
                     mwl_ref = getattr(m, "matched_wl", None)
@@ -467,10 +489,29 @@ class PerformanceCalculator:
                     )
 
         elements_confirmed = len(confirmed_elements)
+
+        # Stage UPRSA: Accepted unassigned peaks (PQI >= threshold)
+        uprsa_accepted = 0
+        uprsa_unassigned = 0
+        if uprsa_result is not None:
+            uprsa_accepted = int(getattr(uprsa_result, "accepted_count", 0))
+            uprsa_unassigned = int(getattr(uprsa_result, "unassigned_count", 0))
+        elif processed_data is not None and detected_peaks is not None and analysis_results is not None:
+            try:
+                from src.core.uprsa import UPRSAAnalyzer
+                analyzer = UPRSAAnalyzer()
+                winners = analysis_results.get("winner_lines") if isinstance(analysis_results, dict) else None
+                u_res = analyzer.analyze(processed_data, detected_peaks, winners)
+                if u_res is not None:
+                    uprsa_accepted = int(u_res.accepted_count)
+                    uprsa_unassigned = int(u_res.unassigned_count)
+            except Exception:
+                logger.debug("Automatic UPRSA calculation in stage counts skipped", exc_info=True)
+
         logger.info(
-            "_compute_stage_counts: s1=%d s2=%d s3=%d s4=%d s5=%d "
+            "_compute_stage_counts: s1=%d s2=%d s3=%d uprsa_acc=%d s4=%d s5=%d "
             "elem_ranked=%d elem_confirmed=%d confirmed_set=%s",
-            stage1, stage2, stage3, stage4, stage5,
+            stage1, stage2, stage3, uprsa_accepted, stage4, stage5,
             elements_ranked, elements_confirmed, confirmed_elements,
         )
 
@@ -478,6 +519,8 @@ class PerformanceCalculator:
             "stage1": stage1,
             "stage2": stage2,
             "stage3": stage3,
+            "stage_uprsa": uprsa_accepted,
+            "stage_uprsa_unassigned": uprsa_unassigned,
             "stage4": stage4,
             "stage5": stage5,
             "elements_ranked":    elements_ranked,
@@ -669,37 +712,67 @@ class PerformanceCalculator:
         if wl_col is None or vc_col is None:
             return np.empty((0, 0)), [], []
 
-        # Build wavelength → element map from matches (store as sorted array for
-        # tolerance-based lookup so small floating-point differences don't break it)
-        match_wls_arr: list[float] = []
-        match_elems_arr: list[str] = []
+        # Build wavelength → element lookups from matches:
+        # 1) Primary: NIST reference wavelength (matched_wl) with tight 0.05 nm
+        #    tolerance so distinct neighboring lines (e.g. 503.57 Fe II vs
+        #    503.90 Cu II) never cross-bleed into fake ambiguities.
+        # 2) Fallback: nearest observed_wl within 0.15 nm only when no
+        #    reference wavelength matches directly.
+        ref_wls_arr: list[float] = []
+        ref_elems_arr: list[str] = []
+        obs_wls_arr: list[float] = []
+        obs_elems_arr: list[str] = []
+        all_match_elems: list[str] = []
+
         for m in matches:
-            elem = getattr(m, "element", None) or getattr(m, "matched_element", None)
-            wl = (
+            elem = _extract_element(m)
+            if elem is None:
+                continue
+            if elem not in all_match_elems:
+                all_match_elems.append(elem)
+
+            mwl_ref = getattr(m, "matched_wl", None)
+            mwl_obs = (
                 getattr(m, "observed_wl", None)
                 or getattr(m, "wavelength", None)
                 or getattr(m, "peak_wavelength", None)
             )
-            if elem is None or wl is None:
-                continue
-            match_wls_arr.append(float(wl))
-            match_elems_arr.append(str(elem))
+            if mwl_ref is not None and not pd.isna(mwl_ref):
+                ref_wls_arr.append(float(mwl_ref))
+                ref_elems_arr.append(elem)
+            if mwl_obs is not None and not pd.isna(mwl_obs):
+                obs_wls_arr.append(float(mwl_obs))
+                obs_elems_arr.append(elem)
 
-        match_wls_np = np.asarray(match_wls_arr, dtype=float)
+        ref_wls_np = np.asarray(ref_wls_arr, dtype=float)
+        obs_wls_np = np.asarray(obs_wls_arr, dtype=float)
 
-        _TOLERANCE = 0.5  # nm — generous tolerance to survive rounding differences
+        _REF_TOLERANCE = 0.05  # nm — tight match against NIST reference line
+        _OBS_TOLERANCE = 0.15  # nm — fallback tolerance against observed peak
 
         def _elements_near(target_wl: float) -> list[str]:
-            """Return all element names whose match wavelength is within tolerance."""
-            if len(match_wls_np) == 0:
-                return []
-            diffs = np.abs(match_wls_np - target_wl)
-            idx_near = np.where(diffs <= _TOLERANCE)[0]
+            """Return element names linked to *target_wl* without cross-bleeding neighboring lines."""
             seen: list[str] = []
-            for i in idx_near:
-                e = match_elems_arr[i]
-                if e not in seen:
-                    seen.append(e)
+            if len(ref_wls_np) > 0:
+                diffs = np.abs(ref_wls_np - target_wl)
+                idx_near = np.where(diffs <= _REF_TOLERANCE)[0]
+                for i in idx_near:
+                    e = ref_elems_arr[i]
+                    if e not in seen:
+                        seen.append(e)
+            if seen:
+                return seen
+
+            if len(obs_wls_np) > 0:
+                diffs = np.abs(obs_wls_np - target_wl)
+                min_diff = float(np.min(diffs))
+                if min_diff <= _OBS_TOLERANCE:
+                    # Only include elements tied at the nearest observed peak (±0.01 nm)
+                    idx_near = np.where(diffs <= min_diff + 0.01)[0]
+                    for i in idx_near:
+                        e = obs_elems_arr[i]
+                        if e not in seen:
+                            seen.append(e)
             return seen
 
         # Unique ordered peaks (wavelengths) from validation_results
@@ -719,12 +792,8 @@ class PerformanceCalculator:
 
         # Fallback: if no matches link to validation wavelengths, synthesise
         # element labels from the matches directly so the heatmap still renders.
-        if not all_elements and len(match_elems_arr) > 0:
-            seen_elems: list[str] = []
-            for e in match_elems_arr:
-                if e not in seen_elems:
-                    seen_elems.append(e)
-            all_elements = seen_elems
+        if not all_elements and all_match_elems:
+            all_elements = list(all_match_elems)
 
         if not vr_wls_sorted or not all_elements:
             return np.empty((0, 0)), [], []
@@ -829,8 +898,7 @@ class PerformanceCalculator:
                     ref_wls, ref_elems = [], []
                     obs_wls, obs_elems = [], []
                     for m in matches:
-                        elem = (getattr(m, "element", None)
-                                or getattr(m, "matched_element", None))
+                        elem = _extract_element(m)
                         if not elem:
                             continue
                         mwl_ref = getattr(m, "matched_wl", None)
@@ -895,11 +963,9 @@ class PerformanceCalculator:
 
         if matches:
             for m in matches:
-                elem = (getattr(m, "element", None)
-                        or getattr(m, "matched_element", None))
+                elem = _extract_element(m)
                 if not elem:
                     continue
-                elem = str(elem)
                 delta = getattr(m, "delta", None)
                 score = getattr(m, "score", None)
                 mwl   = getattr(m, "matched_wl", None)

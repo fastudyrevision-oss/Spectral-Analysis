@@ -168,7 +168,7 @@ def test_property8_annotation_count_equals_bar_count(wins):
 )
 @settings(max_examples=80, deadline=None)
 def test_property10_cell_text_colour_threshold(n_rows, n_cols, flat_values):
-    """Cell text must be white (#FFFFFF) for val>=0.5 and C_BG_DEEP for val<0.5."""
+    """Cell text must use WCAG luminance contrast against rendered cell colour."""
     total = n_rows * n_cols
     # Pad or truncate flat_values to exactly total elements
     values = (flat_values * (total // len(flat_values) + 1))[:total]
@@ -180,9 +180,7 @@ def test_property10_cell_text_colour_threshold(n_rows, n_cols, flat_values):
     try:
         ChartEngine.render_correlation_heatmap(ax, matrix, peak_labels, element_labels)
 
-        # Collect cell text objects — the chart draws them in row-major order (i, j)
-        # using ax.text(j, i, ...) so we identify them by their (x, y) position.
-        # Simpler: collect texts in order and match against matrix in (i, j) order.
+        im = ax.images[0]
         cell_texts = []
         for txt in ax.texts:
             content = txt.get_text().strip()
@@ -204,10 +202,12 @@ def test_property10_cell_text_colour_threshold(n_rows, n_cols, flat_values):
         for idx, (parsed_val, colour, pos) in enumerate(cell_texts_sorted):
             i = idx // n_cols
             j = idx % n_cols
-            raw_val = matrix[i, j]  # use raw matrix value, not rounded display value
+            raw_val = matrix[i, j]
+            rgba = im.cmap(im.norm(float(raw_val)))
+            luma = 0.299 * rgba[0] + 0.587 * rgba[1] + 0.114 * rgba[2]
+            colour_str = str(colour).lower()
 
-            if raw_val >= 0.5:
-                colour_str = str(colour).lower()
+            if luma < 0.52:
                 is_white = (
                     colour_str in {"#ffffff", "white"}
                     or colour == "#FFFFFF"
@@ -215,16 +215,40 @@ def test_property10_cell_text_colour_threshold(n_rows, n_cols, flat_values):
                     or colour == (1.0, 1.0, 1.0, 1.0)
                 )
                 assert is_white, (
-                    f"Cell ({i},{j}) raw={raw_val:.4f} >= 0.5 but text colour is {colour!r}"
+                    f"Cell ({i},{j}) luma={luma:.3f} < 0.52 (dark cell) but text colour is {colour!r}"
                 )
             else:
-                colour_str = str(colour).lower()
                 assert colour_str in {"#141519"} or colour == C_BG_DEEP.lower() or colour == C_BG_DEEP, (
-                    f"Cell ({i},{j}) raw={raw_val:.4f} < 0.5 but text colour is {colour!r} "
-                    f"(expected {C_BG_DEEP})"
+                    f"Cell ({i},{j}) luma={luma:.3f} >= 0.52 (light cell) but text colour is {colour!r}"
                 )
     finally:
         plt.close(fig)
+
+
+def test_heatmap_dark_and_light_contrast():
+    """Low VC cells (0.01, 0.20) in dark mode get #FFFFFF text; in light mode get C_BG_DEEP."""
+    from src.gui.theme import is_dark, set_theme
+    prev = "dark" if is_dark() else "light"
+    matrix = np.array([[0.20, 0.01], [0.85, 0.00]], dtype=float)
+    peak_labels = ["Peak 1 (503.57 nm)", "Peak 2 (503.90 nm)"]
+    elem_labels = ["Fe II", "Cu II"]
+
+    try:
+        set_theme("dark")
+        fig, ax = _make_fig_ax()
+        ChartEngine.render_correlation_heatmap(ax, matrix, peak_labels, elem_labels, filter_mode="all")
+        texts_dark = {t.get_position(): t.get_color() for t in ax.texts if t.get_text().strip() in {"0.20", "0.01"}}
+        assert all(str(c).lower() in {"#ffffff", "white"} for c in texts_dark.values())
+        plt.close(fig)
+
+        set_theme("light")
+        fig, ax = _make_fig_ax()
+        ChartEngine.render_correlation_heatmap(ax, matrix, peak_labels, elem_labels, filter_mode="all")
+        texts_light = {t.get_position(): t.get_color() for t in ax.texts if t.get_text().strip() in {"0.20", "0.01"}}
+        assert all(str(c).lower() == C_BG_DEEP.lower() for c in texts_light.values())
+        plt.close(fig)
+    finally:
+        set_theme(prev)
 
 
 def test_property10_placeholder_for_small_matrix():
@@ -315,5 +339,46 @@ def test_property9_all_present_renders_bars(acc, prec, rec, f1, sbr):
         sbr_bars  = len(ax2.patches)
         assert perc_bars == 4, f"Expected 4 percentage bars, got {perc_bars}"
         assert sbr_bars  == 1, f"Expected 1 SBR bar, got {sbr_bars}"
+    finally:
+        plt.close(fig)
+
+
+def test_render_pipeline_funnel_with_uprsa():
+    """Verify render_pipeline_funnel properly renders 6 stages when UPRSA is provided."""
+    stage_counts = {
+        "stage1_detected": 185,
+        "stage2_nist_matched": 185,
+        "stage3_ranked": 65,
+        "stage_uprsa_accepted": 52,
+        "stage4_validated": 48,
+        "stage5_confirmed": 23,
+    }
+    fig, ax = _make_fig_ax()
+    try:
+        ChartEngine.render_pipeline_funnel(ax, stage_counts)
+        texts = [t.get_text() for t in ax.texts]
+        # Must have UPRSA step and title
+        assert any("UPRSA" in t for t in texts), "UPRSA step label missing in funnel"
+        assert any("52" in t for t in texts), "UPRSA count 52 missing in funnel"
+        assert any("recovered" in t for t in texts), "UPRSA recovery text missing in funnel"
+    finally:
+        plt.close(fig)
+
+
+def test_render_pipeline_funnel_legacy_5_stages():
+    """Verify render_pipeline_funnel backwards compatibility with 5 stages."""
+    stage_counts = {
+        "stage1_detected": 100,
+        "stage2_nist_matched": 80,
+        "stage3_ranked": 50,
+        "stage4_validated": 30,
+        "stage5_confirmed": 15,
+    }
+    fig, ax = _make_fig_ax()
+    try:
+        ChartEngine.render_pipeline_funnel(ax, stage_counts)
+        texts = [t.get_text() for t in ax.texts]
+        assert any("100" in t for t in texts)
+        assert any("Confirmed" in t for t in texts)
     finally:
         plt.close(fig)

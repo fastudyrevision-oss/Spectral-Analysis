@@ -9,7 +9,7 @@ and automatic delimiter detection.
 import pandas as pd
 import numpy as np
 from pathlib import Path
-from typing import List, Optional, Dict
+from typing import List, Optional, Dict, Union
 
 from src import setup_logger, FileIOError, ColumnDetectionError
 from src.io.data_models import RawSpectra, ProcessedSpectra, DetectedPeak
@@ -104,12 +104,16 @@ class CSVReader:
             logger.debug(f"Shape: {df.shape}")
             
             # Detect wavelength column
-            wl_col = self._find_column(df, ['wavelength', 'wl', 'wavelength (nm)'])
+            wl_col = self._find_column(df, ['wavelength', 'wl', 'wavelength (nm)', 'wavelength(nm)', 'lambda', 'wave'])
+            if wl_col is None and len(df.columns) >= 2:
+                wl_col = df.columns[0]
             if wl_col is None:
                 raise ColumnDetectionError("Cannot find wavelength column")
             
-            # Detect intensity column
-            int_col = self._find_column(df, ['intensity', 'signal', 'counts', 'data'])
+            # Detect intensity column (support raw intensity or Step 1 corrected)
+            int_col = self._find_column(df, ['intensity', 'signal', 'counts', 'data', 'corrected', 'raw'])
+            if int_col is None and len(df.columns) >= 2:
+                int_col = df.columns[1]
             if int_col is None:
                 raise ColumnDetectionError("Cannot find intensity column")
             
@@ -139,6 +143,91 @@ class CSVReader:
             logger.error(f"Failed to read raw spectra: {e}")
             raise FileIOError(f"Failed to read {filepath}: {e}") from e
     
+    def read_raw_spectrum(self, filepath: str) -> RawSpectra:
+        """
+        Alias for read_raw_spectra for singular naming compatibility.
+        """
+        return self.read_raw_spectra(filepath)
+
+    def read_processed_spectra(self, filepath: str) -> ProcessedSpectra:
+        """
+        Read processed spectra (Step 1 output CSV).
+        
+        Expects columns for Wavelength and Corrected (or Intensity/Raw).
+        
+        Parameters
+        ----------
+        filepath : str
+            Path to CSV file
+            
+        Returns
+        -------
+        ProcessedSpectra
+            Processed spectra data object
+        """
+        logger.info(f"Reading processed spectra from: {filepath}")
+        try:
+            delimiter = self.detect_delimiter(filepath) if self.auto_detect_delimiter else ','
+            df = pd.read_csv(filepath, sep=delimiter)
+            df.columns = df.columns.str.strip()
+
+            wl_col = self._find_column(df, ['wavelength', 'wl', 'wavelength (nm)', 'wavelength(nm)', 'lambda', 'wave'])
+            if wl_col is None and len(df.columns) >= 2:
+                wl_col = df.columns[0]
+            if wl_col is None:
+                raise ColumnDetectionError(f"Cannot find wavelength column in {filepath}")
+
+            corr_col = self._find_column(df, ['corrected', 'corrected_intensity', 'intensity', 'signal', 'counts'])
+            if corr_col is None and len(df.columns) >= 2:
+                corr_col = df.columns[-1]
+            if corr_col is None:
+                raise ColumnDetectionError(f"Cannot find corrected or intensity column in {filepath}")
+
+            raw_col = self._find_column(df, ['raw', 'raw_intensity', 'intensity', 'signal', 'counts'])
+            sg_col = self._find_column(df, ['smoothed_sg', 'smoothed', 'sg'])
+            als_col = self._find_column(df, ['baseline_als', 'baseline', 'als'])
+
+            wavelength = pd.to_numeric(df[wl_col], errors='coerce').values.astype(np.float64)
+            corrected = pd.to_numeric(df[corr_col], errors='coerce').values.astype(np.float64)
+
+            valid_mask = np.isfinite(wavelength) & np.isfinite(corrected)
+            wavelength = wavelength[valid_mask]
+            corrected = corrected[valid_mask]
+
+            raw = pd.to_numeric(df[raw_col], errors='coerce').values.astype(np.float64)[valid_mask] if raw_col else corrected.copy()
+            smoothed = pd.to_numeric(df[sg_col], errors='coerce').values.astype(np.float64)[valid_mask] if sg_col else corrected.copy()
+            baseline = pd.to_numeric(df[als_col], errors='coerce').values.astype(np.float64)[valid_mask] if als_col else np.zeros_like(corrected)
+
+            logger.info(f"Successfully read processed spectra: {len(wavelength)} data points")
+            return ProcessedSpectra(
+                wavelength=wavelength,
+                raw=raw,
+                smoothed_sg=smoothed,
+                baseline_als=baseline,
+                corrected=corrected,
+            )
+        except Exception as e:
+            logger.error(f"Failed to read processed spectra: {e}")
+            raise FileIOError(f"Failed to read {filepath}: {e}") from e
+
+    def read_spectrum(self, filepath: str) -> Union[ProcessedSpectra, RawSpectra]:
+        """
+        Flexible spectrum reader. Automatically detects if the file is a Step 1
+        processed spectrum (with 'Corrected' column) or a raw spectrum.
+        """
+        try:
+            delimiter = self.detect_delimiter(filepath) if self.auto_detect_delimiter else ','
+            df_peek = pd.read_csv(filepath, sep=delimiter, nrows=2)
+            cols_lower = [str(c).lower().strip() for c in df_peek.columns]
+            if any('correct' in c for c in cols_lower):
+                return self.read_processed_spectra(filepath)
+            return self.read_raw_spectra(filepath)
+        except Exception:
+            try:
+                return self.read_processed_spectra(filepath)
+            except Exception:
+                return self.read_raw_spectra(filepath)
+
     def read_detected_peaks(self, filepath: str) -> List[DetectedPeak]:
         """
         Read detected peaks (from Step 2 output).
@@ -166,16 +255,31 @@ class CSVReader:
             df.columns = df.columns.str.strip()
             
             # Detect columns
-            wl_col = self._find_column(df, ['wavelength', 'wl', 'wavelength (nm)'])
-            int_col = self._find_column(df, ['intensity', 'signal', 'counts'])
+            wl_col = self._find_column(df, [
+                'wavelength', 'wl', 'wavelength (nm)', 'wavelength(nm)',
+                'peak_wavelength', 'peak_wl', 'observed_wavelength', 'matched_wl', 'center', 'position'
+            ])
+            int_col = self._find_column(df, [
+                'intensity', 'signal', 'counts', 'peak_intensity', 'height', 'amplitude', 'corrected'
+            ])
             
+            if wl_col is None and len(df.columns) >= 2:
+                wl_col = df.columns[0]
+            if int_col is None and len(df.columns) >= 2:
+                int_col = df.columns[1]
+
             if wl_col is None or int_col is None:
                 raise ColumnDetectionError(f"Cannot find required columns in {filepath}")
             
-            peaks = [
-                DetectedPeak(float(row[wl_col]), float(row[int_col]))
-                for _, row in df.iterrows()
-            ]
+            peaks = []
+            for _, row in df.iterrows():
+                try:
+                    w = float(row[wl_col])
+                    i = float(row[int_col])
+                    if np.isfinite(w) and np.isfinite(i):
+                        peaks.append(DetectedPeak(w, i))
+                except (ValueError, TypeError):
+                    continue
             
             logger.info(f"Read {len(peaks)} detected peaks")
             return peaks

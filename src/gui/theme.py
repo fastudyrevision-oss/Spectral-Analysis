@@ -680,6 +680,97 @@ def instruction_banner_style() -> str:
     )
 
 
+def instruction_toggle_button_style() -> str:
+    """Compact circular icon button for toggling step instructions."""
+    if is_dark():
+        bg = C_BG_RAISED
+        border = C_BORDER
+        text = C_TEXT2
+        hover_bg = "#1A2030"
+        hover_bdr = C_ACCENT
+        hover_txt = C_ACCENT
+        checked_bg = "#1A2030"
+        checked_bdr = C_ACCENT2
+        checked_txt = C_ACCENT2
+    else:
+        bg = L_BG_RAISED
+        border = L_BORDER
+        text = L_TEXT2
+        hover_bg = "#EEF4FF"
+        hover_bdr = L_ACCENT
+        hover_txt = L_ACCENT
+        checked_bg = "#EEF4FF"
+        checked_bdr = L_ACCENT2
+        checked_txt = L_ACCENT2
+    return (
+        f"QToolButton {{"
+        f"  background-color: {bg};"
+        f"  color: {text};"
+        f"  border: 1px solid {border};"
+        f"  border-radius: 13px;"
+        f"  font-size: 10pt;"
+        f"  font-weight: 700;"
+        f"  padding: 0px;"
+        f"}}"
+        f"QToolButton:hover {{"
+        f"  background-color: {hover_bg};"
+        f"  border-color: {hover_bdr};"
+        f"  color: {hover_txt};"
+        f"}}"
+        f"QToolButton:checked {{"
+        f"  background-color: {checked_bg};"
+        f"  border-color: {checked_bdr};"
+        f"  color: {checked_txt};"
+        f"}}"
+    )
+
+
+def collapsible_section_header_style() -> str:
+    """Theme-aware header button style for collapsible parameter/settings sections."""
+    if is_dark():
+        bg = C_BG_RAISED
+        border = C_BORDER
+        text = C_TEXT2
+        hover_bg = "#1A2030"
+        hover_bdr = C_ACCENT
+        hover_txt = C_ACCENT
+        checked_bg = "#1A2030"
+        checked_bdr = C_ACCENT2
+        checked_txt = C_TEXT
+    else:
+        bg = L_BG_RAISED
+        border = L_BORDER
+        text = L_TEXT2
+        hover_bg = "#EEF4FF"
+        hover_bdr = L_ACCENT
+        hover_txt = L_ACCENT
+        checked_bg = "#EEF4FF"
+        checked_bdr = L_ACCENT2
+        checked_txt = L_TEXT
+    return (
+        f"QToolButton {{"
+        f"  background-color: {bg};"
+        f"  color: {text};"
+        f"  border: 1px solid {border};"
+        f"  border-radius: 5px;"
+        f"  font-size: 9pt;"
+        f"  font-weight: 600;"
+        f"  padding: 5px 10px;"
+        f"  text-align: left;"
+        f"}}"
+        f"QToolButton:hover {{"
+        f"  background-color: {hover_bg};"
+        f"  border-color: {hover_bdr};"
+        f"  color: {hover_txt};"
+        f"}}"
+        f"QToolButton:checked {{"
+        f"  background-color: {checked_bg};"
+        f"  border-color: {checked_bdr};"
+        f"  color: {checked_txt};"
+        f"}}"
+    )
+
+
 def step_title_font(size: int = 13) -> str:
     """Step title label style."""
     text_colour = C_TEXT if is_dark() else "#000000"

@@ -28,6 +28,7 @@ from src.gui.gui_utils import (
     FileSelector, WorkerThread, FileHistory, RecentFilesButton,
     show_error, show_info,
     make_table_toolbar, on_copy_table_clicked,
+    StepHeaderWithInstructions,
 )
 from src.gui.theme import (
     primary_button_style, instruction_banner_style, step_title_font,
@@ -87,24 +88,16 @@ class Step4Widget(QWidget):
         layout.setContentsMargins(8, 8, 8, 8)
         layout.setSpacing(6)
 
-        title = QLabel("Step 4: Elemental Preferences & Peak Competition")
-        tf = QFont(); tf.setBold(True); tf.setPointSize(12)
-        title.setFont(tf)
-        title.setStyleSheet(step_title_font(13))
-        title.setWordWrap(True)
-        layout.addWidget(title)
-        self._title_label = title
-
-        instructions = QLabel(
+        self._header = StepHeaderWithInstructions(
+            "Step 4: Elemental Preferences & Peak Competition",
             "📋 Instructions: Select NIST matching result files from Step 3.\n"
             "Look for files named 'LIBS_matching_results*.csv'.\n"
             "You can select multiple files to analyse elements from different "
-            "NIST databases together."
+            "NIST databases together.",
         )
-        instructions.setWordWrap(True)
-        instructions.setStyleSheet(instruction_banner_style())
-        layout.addWidget(instructions)
-        self._instructions_label = instructions
+        layout.addWidget(self._header)
+        self._title_label = self._header.title_label
+        self._instructions_label = self._header.instructions_label
 
         self.summary_banner = QLabel("Run analysis to see summary")
         self.summary_banner.setWordWrap(True)
@@ -353,8 +346,7 @@ class Step4Widget(QWidget):
         else:
             self._show_placeholders()
 
-        self._title_label.setStyleSheet(step_title_font(13))
-        self._instructions_label.setStyleSheet(instruction_banner_style())
+        self._header.apply_theme()
         self.summary_banner.setStyleSheet(summary_banner_style())
         style_toolbar(self.ranking_toolbar)
         style_toolbar(self.scatter_toolbar)

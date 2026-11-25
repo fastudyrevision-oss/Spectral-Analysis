@@ -93,3 +93,117 @@ def test_theme_toggle_all_tabs(qapp):
         r, g, b = int(bg[0] * 255), int(bg[1] * 255), int(bg[2] * 255)
         hex_color = f"#{r:02X}{g:02X}{b:02X}"
         assert hex_color == "#141519", f"{name} background in dark mode is {hex_color}, expected #141519"
+
+
+def test_collapsible_step_instructions_and_theme(qapp):
+    """Verify every step hides descriptions under an icon, expands on click,
+    adapts colours to Dark/Light theme, and stays independent across tabs."""
+    set_theme("dark")
+    try:
+        win = SpectralAnalysisApp()
+
+        step_tabs = [
+            ("Step 1", win.step1_tab),
+            ("Step 2", win.step2_tab),
+            ("Step 3", win.step3_tab),
+            ("Step 4", win.step4_tab),
+            ("UPRSA", win.uprsa_tab),
+            ("Step 5", win.step5_tab),
+            ("Step 6", win.step6_tab),
+        ]
+
+        # 1. Collapsed by default on all steps
+        for name, tab in step_tabs:
+            assert not tab._header.is_expanded(), f"{name} should start collapsed"
+            assert tab._instructions_label.isHidden(), f"{name} instructions should be hidden initially"
+            assert tab._header.toggle_btn.isVisibleTo(tab._header), f"{name} icon button should be visible"
+
+        # 2. Expand Step 1 via click — only Step 1 expands, others stay collapsed
+        win.step1_tab._header.toggle_btn.click()
+        assert win.step1_tab._header.is_expanded() is True
+        assert not win.step1_tab._instructions_label.isHidden()
+        for name, tab in step_tabs[1:]:
+            assert not tab._header.is_expanded(), f"{name} should remain collapsed when Step 1 is toggled"
+            assert tab._instructions_label.isHidden()
+
+        # 3. Collapse Step 1 via second click
+        win.step1_tab._header.toggle_btn.click()
+        assert win.step1_tab._header.is_expanded() is False
+        assert win.step1_tab._instructions_label.isHidden()
+
+        # 4. Theme adaptation (Dark -> Light -> Dark)
+        dark_btn_style = win.step2_tab._header.toggle_btn.styleSheet()
+        dark_banner_style = win.step2_tab._instructions_label.styleSheet()
+        assert "#2F3443" in dark_btn_style
+        assert "#1A2030" in dark_banner_style
+
+        set_theme("light")
+        for name, tab in step_tabs:
+            tab.apply_theme()
+            light_btn_style = tab._header.toggle_btn.styleSheet()
+            light_banner_style = tab._instructions_label.styleSheet()
+            assert "#EDF0F5" in light_btn_style, f"{name} toggle btn did not switch to light theme"
+            assert "#EEF4FF" in light_banner_style, f"{name} banner did not switch to light theme"
+
+        set_theme("dark")
+        for name, tab in step_tabs:
+            tab.apply_theme()
+            assert "#2F3443" in tab._header.toggle_btn.styleSheet()
+            assert "#1A2030" in tab._instructions_label.styleSheet()
+    finally:
+        set_theme("dark")
+
+
+def test_collapsible_parameters_sections_and_theme(qapp):
+    """Verify Parameters / Advanced Settings sections on Steps 1-3 and 5 start
+    collapsed, toggle on click without affecting parameter values or other tabs,
+    and adapt their colours to Dark/Light theme."""
+    set_theme("dark")
+    try:
+        win = SpectralAnalysisApp()
+
+        param_tabs = [
+            ("Step 1", win.step1_tab),
+            ("Step 2", win.step2_tab),
+            ("Step 3", win.step3_tab),
+            ("Step 5", win.step5_tab),
+        ]
+
+        for name, tab in param_tabs:
+            assert not tab._params_section.is_expanded(), f"{name} params should start collapsed"
+            assert tab._params_section._body.isHidden(), f"{name} params body should be hidden initially"
+
+        # Parameter values remain readable while collapsed
+        assert win.step1_tab.lambda_control.value() > 0
+        assert win.step2_tab.height_control.value() > 0
+        assert win.step3_tab.tolerance_control.value() > 0
+        assert win.step5_tab.window_spinbox.value() > 0
+
+        # Expand Step 1 params only
+        win.step1_tab._params_section.toggle_btn.click()
+        assert win.step1_tab._params_section.is_expanded() is True
+        assert not win.step1_tab._params_section._body.isHidden()
+        for name, tab in param_tabs[1:]:
+            assert not tab._params_section.is_expanded(), f"{name} params should remain collapsed"
+
+        # Collapse Step 1 params
+        win.step1_tab._params_section.toggle_btn.click()
+        assert win.step1_tab._params_section.is_expanded() is False
+        assert win.step1_tab._params_section._body.isHidden()
+
+        # Theme switch Light -> Dark
+        set_theme("light")
+        for name, tab in param_tabs:
+            tab.apply_theme()
+            assert "#EDF0F5" in tab._params_section.toggle_btn.styleSheet(), (
+                f"{name} params header did not switch to light theme"
+            )
+
+        set_theme("dark")
+        for name, tab in param_tabs:
+            tab.apply_theme()
+            assert "#2F3443" in tab._params_section.toggle_btn.styleSheet(), (
+                f"{name} params header did not switch back to dark theme"
+            )
+    finally:
+        set_theme("dark")

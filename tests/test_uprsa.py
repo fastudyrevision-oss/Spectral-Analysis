@@ -212,3 +212,48 @@ class TestUPRSAExportsAndWidget:
         widget._on_reset_clicked()
         assert widget.threshold_ctrl.value() == 0.60
 
+    def test_csv_reader_spectrum_methods(self, tmp_path):
+        from src.io.file_reader import CSVReader
+        from src.io.data_models import RawSpectra, ProcessedSpectra
+
+        reader = CSVReader()
+
+        # 1. Raw spectrum CSV
+        raw_csv = tmp_path / "raw_spec.csv"
+        raw_csv.write_text("wavelength,intensity\n200.0,10.0\n201.0,20.0\n202.0,15.0\n")
+        raw_res = reader.read_raw_spectrum(str(raw_csv))
+        assert isinstance(raw_res, RawSpectra)
+        assert len(raw_res.wavelength) == 3
+
+        # 2. Processed spectrum CSV (Step 1 output)
+        proc_csv = tmp_path / "proc_spec.csv"
+        proc_csv.write_text("Wavelength,Raw,Smoothed_SG,Baseline_ALS,Corrected\n200.0,10.0,9.9,1.0,9.0\n201.0,20.0,19.8,1.2,18.8\n")
+        proc_res = reader.read_processed_spectra(str(proc_csv))
+        assert isinstance(proc_res, ProcessedSpectra)
+        assert len(proc_res.wavelength) == 2
+        assert np.isclose(proc_res.corrected[0], 9.0)
+
+        # 3. Flexible read_spectrum auto-detection
+        spec1 = reader.read_spectrum(str(raw_csv))
+        assert isinstance(spec1, RawSpectra)
+        spec2 = reader.read_spectrum(str(proc_csv))
+        assert isinstance(spec2, ProcessedSpectra)
+
+        # 4. Detected peaks flexible columns
+        peaks_csv = tmp_path / "peaks.csv"
+        peaks_csv.write_text("Observed_Wavelength,Peak_Intensity\n250.5,100.2\n300.1,55.4\n")
+        peaks = reader.read_detected_peaks(str(peaks_csv))
+        assert len(peaks) == 2
+        assert np.isclose(peaks[0].wavelength, 250.5)
+
+    def test_uprsa_analyzer_with_raw_spectra(self):
+        from src.io.data_models import RawSpectra, DetectedPeak
+        analyzer = UPRSAAnalyzer()
+        raw = RawSpectra(
+            wavelength=np.linspace(200.0, 400.0, 300),
+            intensity=np.ones(300) * 10.0,
+        )
+        res = analyzer.analyze(raw, [DetectedPeak(250.0, 50.0)], [])
+        assert res is not None
+        assert res.detected_count == 1
+

@@ -31,7 +31,7 @@ from matplotlib.figure import Figure
 from src import setup_logger
 from src.config import UPRSA_PARAMS
 from src.core.uprsa import UPRSAAnalyzer
-from src.io.data_models import UPRSAResult, ProcessedSpectra, DetectedPeak
+from src.io.data_models import UPRSAResult, ProcessedSpectra, RawSpectra, DetectedPeak
 from src.io.file_reader import CSVReader
 from src.gui.gui_utils import (
     HighDpiToolbar as NavigationToolbar2QT,
@@ -40,6 +40,7 @@ from src.gui.gui_utils import (
     show_error, show_info,
     make_table_toolbar, on_copy_table_clicked,
     PeakHoverAnnotator,
+    StepHeaderWithInstructions,
 )
 from src.gui.theme import (
     primary_button_style, secondary_button_style, instruction_banner_style,
@@ -107,13 +108,9 @@ class UPRSAWidget(QWidget):
         layout.setContentsMargins(12, 12, 12, 12)
         layout.setSpacing(8)
 
-        # Title
-        self._title_label = QLabel("🔬 Unassigned Peak Recovery (UPRSA)")
-        self._title_label.setStyleSheet(step_title_font(13))
-        layout.addWidget(self._title_label)
-
-        # Instructions banner
-        self._instructions_label = QLabel(
+        # Title & Collapsible Instructions
+        self._header = StepHeaderWithInstructions(
+            "🔬 Unassigned Peak Recovery (UPRSA)",
             "Instructions:\n"
             "1. Receives Processed Spectrum (Step 1), Detected Peaks (Step 2), "
             "and Confirmed Lines (Step 4) automatically.\n"
@@ -123,32 +120,66 @@ class UPRSAWidget(QWidget):
             "   • Local SNR & Continuous Prominence\n"
             "4. Classification:\n"
             "   • PQI ≥ 0.60: ACCEPTED (Suitable for secondary identification)\n"
-            "   • PQI < 0.60: REJECTED (Insufficient spectral quality / noise)"
+            "   • PQI < 0.60: REJECTED (Insufficient spectral quality / noise)",
         )
-        self._instructions_label.setStyleSheet(instruction_banner_style())
-        self._instructions_label.setWordWrap(True)
-        layout.addWidget(self._instructions_label)
+        layout.addWidget(self._header)
+        self._title_label = self._header.title_label
+        self._instructions_label = self._header.instructions_label
 
         # Data sources status group
         sources_group = QGroupBox("Data Sources")
         s_layout = QVBoxLayout(sources_group)
-        s_layout.setSpacing(4)
+        s_layout.setSpacing(6)
 
+        # 1. Spectrum row
+        row_s1 = QHBoxLayout()
         self._lbl_source_s1 = QLabel("Spectrum: Not loaded")
         self._lbl_source_s1.setStyleSheet(f"color: {C_TEXT_MUTED}; font-size: 11px;")
-        s_layout.addWidget(self._lbl_source_s1)
+        self._lbl_source_s1.setWordWrap(True)
+        self.btn_browse_s1 = QPushButton("Browse…")
+        self.btn_browse_s1.setFixedWidth(75)
+        self.btn_browse_s1.setFixedHeight(24)
+        self.btn_browse_s1.setStyleSheet(secondary_button_style())
+        self.btn_browse_s1.setToolTip("Select Processed Spectrum CSV (Step 1) or Raw Spectrum CSV")
+        self.btn_browse_s1.clicked.connect(self._on_browse_spectrum)
+        row_s1.addWidget(self._lbl_source_s1, 1)
+        row_s1.addWidget(self.btn_browse_s1)
+        s_layout.addLayout(row_s1)
 
+        # 2. Detected peaks row
+        row_s2 = QHBoxLayout()
         self._lbl_source_s2 = QLabel("Detected Peaks: Not loaded")
         self._lbl_source_s2.setStyleSheet(f"color: {C_TEXT_MUTED}; font-size: 11px;")
-        s_layout.addWidget(self._lbl_source_s2)
+        self._lbl_source_s2.setWordWrap(True)
+        self.btn_browse_s2 = QPushButton("Browse…")
+        self.btn_browse_s2.setFixedWidth(75)
+        self.btn_browse_s2.setFixedHeight(24)
+        self.btn_browse_s2.setStyleSheet(secondary_button_style())
+        self.btn_browse_s2.setToolTip("Select Detected Peaks CSV (Step 2 output)")
+        self.btn_browse_s2.clicked.connect(self._on_browse_detected_peaks)
+        row_s2.addWidget(self._lbl_source_s2, 1)
+        row_s2.addWidget(self.btn_browse_s2)
+        s_layout.addLayout(row_s2)
 
+        # 3. Confirmed lines row
+        row_s4 = QHBoxLayout()
         self._lbl_source_s4 = QLabel("Confirmed Lines: Not loaded")
         self._lbl_source_s4.setStyleSheet(f"color: {C_TEXT_MUTED}; font-size: 11px;")
-        s_layout.addWidget(self._lbl_source_s4)
+        self._lbl_source_s4.setWordWrap(True)
+        self.btn_browse_s4 = QPushButton("Browse…")
+        self.btn_browse_s4.setFixedWidth(75)
+        self.btn_browse_s4.setFixedHeight(24)
+        self.btn_browse_s4.setStyleSheet(secondary_button_style())
+        self.btn_browse_s4.setToolTip("Select Confirmed Lines CSV (Step 4 Winners or custom list)")
+        self.btn_browse_s4.clicked.connect(self._on_browse_confirmed_lines)
+        row_s4.addWidget(self._lbl_source_s4, 1)
+        row_s4.addWidget(self.btn_browse_s4)
+        s_layout.addLayout(row_s4)
 
         btn_row_load = QHBoxLayout()
-        self.btn_load_manual = QPushButton("Load Files Manually…")
+        self.btn_load_manual = QPushButton("Load All Files…")
         self.btn_load_manual.setStyleSheet(secondary_button_style())
+        self.btn_load_manual.setToolTip("Sequentially pick Spectrum, Detected Peaks, and Confirmed Lines")
         self.btn_load_manual.clicked.connect(self._on_load_files_clicked)
         btn_row_load.addWidget(self.btn_load_manual)
         s_layout.addLayout(btn_row_load)
@@ -404,46 +435,71 @@ class UPRSAWidget(QWidget):
     # Manual File Loading Fallback
     # ──────────────────────────────────────────────────────────────────────
 
-    def _on_load_files_clicked(self):
-        """Allow user to manually pick files if not using pipeline auto-handoff."""
-        # 1. Processed spectrum
+    def _on_browse_spectrum(self) -> None:
+        """Allow user to pick a processed (Step 1) or raw spectrum CSV."""
         s_path, _ = QFileDialog.getOpenFileName(
-            self, "Select Processed Spectrum CSV (Step 1)", "", "CSV Files (*.csv)"
+            self, "Select Spectrum CSV (Step 1 or raw)", "", "CSV Files (*.csv)"
         )
         if not s_path:
             return
         reader = CSVReader()
         try:
-            self._step1_data = reader.read_raw_spectrum(s_path)
-            self._lbl_source_s1.setText(f"Spectrum: {Path(s_path).name}")
-            self._lbl_source_s1.setStyleSheet(f"color: {C_ACCENT}; font-size: 11px;")
+            self._step1_data = reader.read_spectrum(s_path)
+            accent = C_ACCENT if is_dark() else L_ACCENT
+            n_pts = len(self._step1_data.wavelength) if hasattr(self._step1_data, "wavelength") else len(self._step1_data)
+            self._lbl_source_s1.setText(f"Spectrum: ✅ {Path(s_path).name} ({n_pts} pts)")
+            self._lbl_source_s1.setStyleSheet(f"color: {accent}; font-size: 11px; font-weight: bold;")
+            self.info_label.setText(f"Spectrum loaded: {Path(s_path).name} ({n_pts} pts)")
+            logger.info(f"UPRSA loaded spectrum: {s_path}")
         except Exception as e:
-            show_error("Load Error", f"Failed to load spectrum: {e}")
-            return
+            logger.exception("Failed to load spectrum")
+            show_error("Load Error", f"Failed to load spectrum:\n{e}")
 
-        # 2. Detected peaks
+    def _on_browse_detected_peaks(self) -> None:
+        """Allow user to pick a detected peaks CSV (Step 2 output)."""
         p_path, _ = QFileDialog.getOpenFileName(
             self, "Select Detected Peaks CSV (Step 2)", "", "CSV Files (*.csv)"
         )
-        if p_path:
-            try:
-                self._step2_peaks = reader.read_detected_peaks(p_path)
-                self._lbl_source_s2.setText(f"Detected: {Path(p_path).name}")
-                self._lbl_source_s2.setStyleSheet(f"color: {C_ACCENT}; font-size: 11px;")
-            except Exception as e:
-                show_error("Load Error", f"Failed to load detected peaks: {e}")
+        if not p_path:
+            return
+        reader = CSVReader()
+        try:
+            peaks = reader.read_detected_peaks(p_path)
+            self._step2_peaks = peaks
+            accent = C_ACCENT if is_dark() else L_ACCENT
+            self._lbl_source_s2.setText(f"Detected: ✅ {Path(p_path).name} ({len(peaks)} peaks)")
+            self._lbl_source_s2.setStyleSheet(f"color: {accent}; font-size: 11px; font-weight: bold;")
+            self.info_label.setText(f"Detected peaks loaded: {Path(p_path).name} ({len(peaks)} peaks)")
+            logger.info(f"UPRSA loaded detected peaks: {p_path}")
+        except Exception as e:
+            logger.exception("Failed to load detected peaks")
+            show_error("Load Error", f"Failed to load detected peaks:\n{e}")
 
-        # 3. Confirmed peaks
+    def _on_browse_confirmed_lines(self) -> None:
+        """Allow user to pick confirmed lines CSV (Step 4 output or custom list)."""
         c_path, _ = QFileDialog.getOpenFileName(
             self, "Select Confirmed Lines CSV (Step 4 Winners or custom)", "", "CSV Files (*.csv)"
         )
-        if c_path:
-            try:
-                self._step4_winners = pd.read_csv(c_path)
-                self._lbl_source_s4.setText(f"Confirmed: {Path(c_path).name}")
-                self._lbl_source_s4.setStyleSheet(f"color: {C_ACCENT}; font-size: 11px;")
-            except Exception as e:
-                show_error("Load Error", f"Failed to load confirmed lines: {e}")
+        if not c_path:
+            return
+        try:
+            df = pd.read_csv(c_path)
+            self._step4_winners = df
+            accent = C_ACCENT if is_dark() else L_ACCENT
+            self._lbl_source_s4.setText(f"Confirmed: ✅ {Path(c_path).name} ({len(df)} rows)")
+            self._lbl_source_s4.setStyleSheet(f"color: {accent}; font-size: 11px; font-weight: bold;")
+            self.info_label.setText(f"Confirmed lines loaded: {Path(c_path).name} ({len(df)} rows)")
+            logger.info(f"UPRSA loaded confirmed lines: {c_path}")
+        except Exception as e:
+            logger.exception("Failed to load confirmed lines")
+            show_error("Load Error", f"Failed to load confirmed lines:\n{e}")
+
+    def _on_load_files_clicked(self) -> None:
+        """Allow user to pick all files sequentially."""
+        self._on_browse_spectrum()
+        if self._step1_data is not None:
+            self._on_browse_detected_peaks()
+            self._on_browse_confirmed_lines()
 
     # ──────────────────────────────────────────────────────────────────────
     # Analysis Execution
@@ -620,10 +676,15 @@ class UPRSAWidget(QWidget):
         """Update inline styles, label colours, and chart backgrounds for active theme."""
         chart_bg = get_chart_bg()
 
-        self._title_label.setStyleSheet(step_title_font(13))
-        self._instructions_label.setStyleSheet(instruction_banner_style())
+        self._header.apply_theme()
         self.summary_banner.setStyleSheet(summary_banner_style())
         self.btn_load_manual.setStyleSheet(secondary_button_style())
+        if hasattr(self, "btn_browse_s1"):
+            self.btn_browse_s1.setStyleSheet(secondary_button_style())
+        if hasattr(self, "btn_browse_s2"):
+            self.btn_browse_s2.setStyleSheet(secondary_button_style())
+        if hasattr(self, "btn_browse_s4"):
+            self.btn_browse_s4.setStyleSheet(secondary_button_style())
         self.analyze_button.setStyleSheet(primary_button_style())
         self.export_csv_btn.setStyleSheet(secondary_button_style())
         self.export_png_btn.setStyleSheet(secondary_button_style())
@@ -684,9 +745,18 @@ class UPRSAWidget(QWidget):
         if isinstance(self._step1_data, ProcessedSpectra):
             spec_wl = np.asarray(self._step1_data.wavelength, dtype=float)
             spec_int = np.asarray(self._step1_data.corrected, dtype=float)
+        elif isinstance(self._step1_data, RawSpectra):
+            spec_wl = np.asarray(self._step1_data.wavelength, dtype=float)
+            spec_int = np.asarray(self._step1_data.intensity, dtype=float)
         elif isinstance(self._step1_data, pd.DataFrame):
-            spec_wl = self._step1_data.iloc[:, 0].to_numpy(dtype=float)
-            spec_int = self._step1_data.iloc[:, 1].to_numpy(dtype=float)
+            from src.core.uprsa import find_wavelength_column, find_intensity_column
+            wl_c = find_wavelength_column(self._step1_data)
+            int_c = find_intensity_column(self._step1_data)
+            spec_wl = self._step1_data[wl_c].to_numpy(dtype=float) if wl_c else self._step1_data.iloc[:, 0].to_numpy(dtype=float)
+            spec_int = self._step1_data[int_c].to_numpy(dtype=float) if int_c else self._step1_data.iloc[:, 1].to_numpy(dtype=float)
+        elif hasattr(self._step1_data, "wavelength") and hasattr(self._step1_data, "corrected"):
+            spec_wl = np.asarray(self._step1_data.wavelength, dtype=float)
+            spec_int = np.asarray(self._step1_data.corrected, dtype=float)
         elif hasattr(self._step1_data, "wavelength") and hasattr(self._step1_data, "intensity"):
             spec_wl = np.asarray(self._step1_data.wavelength, dtype=float)
             spec_int = np.asarray(self._step1_data.intensity, dtype=float)

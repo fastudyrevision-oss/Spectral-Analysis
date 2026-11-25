@@ -22,7 +22,7 @@ from PyQt6.QtWidgets import (
     QMainWindow, QTabWidget, QWidget, QVBoxLayout, QHBoxLayout,
     QPushButton, QLabel, QStatusBar, QSplitter, QApplication, QMessageBox,
 )
-from PyQt6.QtGui import QFont, QIcon, QFontDatabase
+from PyQt6.QtGui import QFont, QIcon, QFontDatabase, QKeySequence, QShortcut
 
 from src import setup_logger
 from src.gui.step1_widget import Step1Widget
@@ -34,6 +34,7 @@ from src.gui.step6_widget import Step6Widget
 from src.gui.uprsa_widget import UPRSAWidget
 from src.gui.summary_widget import SummaryWidget
 from src.gui.gui_utils import NotesPanel, FileHistory, get_app_icon, show_about_dialog, ThemeSwitchOverlay
+from src.gui.signature_loader import SignatureLoadingOverlay, SignatureCircularProgress
 from src.gui.theme import APP_STYLESHEET, LIGHT_STYLESHEET, FONT_FAMILY_UI, FONT_SIZE_BASE
 import src.gui.theme as _theme_module
 
@@ -116,6 +117,7 @@ class SpectralAnalysisApp(QMainWindow):
             step4_tab=self.step4_tab,
             step5_tab=self.step5_tab,
             step1_tab=self.step1_tab,
+            uprsa_tab=self.uprsa_tab,
             file_history=self.file_history,
             notes_panel=self.notes_panel,
         )
@@ -127,6 +129,8 @@ class SpectralAnalysisApp(QMainWindow):
             step3=self.step3_tab,
             step4=self.step4_tab,
             step5=self.step5_tab,
+            uprsa=self.uprsa_tab,
+            step6=self.step6_tab,
         )
 
         # Add tabs with Unicode-prefixed labels
@@ -168,8 +172,14 @@ class SpectralAnalysisApp(QMainWindow):
         self.statusBar.addPermanentWidget(self._theme_btn)
         self._refresh_statusbar_btn_styles()
 
+        # Signature Circular Loading Overlay for step transitions
+        self._step_loader = SignatureLoadingOverlay(self)
+
         self.tabs.currentChanged.connect(self._on_tab_changed)
         self.notes_panel.add_note("Application started", "INFO")
+
+        # Wire signature loader to inner sub-tabs across all steps
+        self._wire_subtab_loaders()
 
         # ── Auto-handoff: wire step outputs to next-step inputs ────────────
         # Data passes in-memory via signals — no file round-trip required.
@@ -184,7 +194,18 @@ class SpectralAnalysisApp(QMainWindow):
         # Restore last session silently
         self._restore_session()
 
+        # F1 shortcut toggles the active step's collapsible instructions
+        self._help_shortcut = QShortcut(QKeySequence("F1"), self)
+        self._help_shortcut.activated.connect(self._on_toggle_active_instructions)
+
         logger.info("GUI initialization complete")
+
+    def _on_toggle_active_instructions(self) -> None:
+        """Toggle the active tab's instructions banner if it has one."""
+        current = self.tabs.currentWidget()
+        header = getattr(current, "_header", None)
+        if header is not None and hasattr(header, "toggle_btn"):
+            header.toggle_btn.click()
 
     # ── Auto-handoff handlers ─────────────────────────────────────────────────
 
@@ -265,8 +286,9 @@ class SpectralAnalysisApp(QMainWindow):
                 self.step1_tab.info_label.setText(
                     f"Restored: {len(processed.wavelength)} points"
                 )
-                # also make Step 2 and Step 5 aware of the in-memory spectrum
+                # also make Step 2, Step 5, and UPRSA aware of the in-memory spectrum
                 self.step2_tab.load_from_step1(processed)
+                self.uprsa_tab.load_from_step1(processed)
                 self.step5_tab.load_from_step1(processed)
                 logger.info("Session restored: Step 1 processed spectra (%d pts)",
                             len(processed.wavelength))
@@ -286,6 +308,7 @@ class SpectralAnalysisApp(QMainWindow):
                 # Replot the spectrum + peaks chart if processed data is available
                 if getattr(self.step2_tab, 'processed_data', None) is not None:
                     self.step2_tab._update_chart()
+                self.uprsa_tab.load_from_step2(peaks)
                 logger.info("Session restored: %d detected peaks (Step 2)", len(peaks))
         except Exception:
             logger.exception("Session restore failed for Step 2")
@@ -318,8 +341,9 @@ class SpectralAnalysisApp(QMainWindow):
                 self.step4_tab.info_label.setText(
                     f"Restored: primary element '{primary}'"
                 )
-                # Forward to Step 5 as normal handoff would
+                # Forward to Step 5 and UPRSA as normal handoff would
                 self.step5_tab.load_from_step4(analysis)
+                self.uprsa_tab.load_from_step4(analysis)
                 logger.info("Session restored: Step 4 analysis (primary=%s)", primary)
         except Exception:
             logger.exception("Session restore failed for Step 4")
@@ -442,8 +466,29 @@ class SpectralAnalysisApp(QMainWindow):
             if hasattr(self, '_theme_btn'):
                 self._theme_btn.setEnabled(True)
 
+    def _wire_subtab_loaders(self) -> None:
+        """Attach signature loading overlay to inner chart sub-tabs across all steps."""
+        subtabs = [
+            (getattr(self.step1_tab, "tab_widget", None), "Step 1: Baseline"),
+            (getattr(self.step2_tab, "view_tabs", None), "Step 2: Peak Detection"),
+            (getattr(self.step3_tab, "chart_tabs", None), "Step 3: Element ID"),
+            (getattr(self.step4_tab, "chart_tabs", None), "Step 4: Competition"),
+            (getattr(self.uprsa_tab, "tabs", None), "UPRSA: Diagnostics"),
+            (getattr(self.step5_tab, "chart_tabs", None), "Step 5: Validation"),
+            (getattr(self.step6_tab, "chart_tabs", None), "Step 6: Performance"),
+        ]
+        self._subtab_overlays = []
+        for tab_w, step_name in subtabs:
+            if isinstance(tab_w, QTabWidget):
+                overlay = SignatureLoadingOverlay.attach_to_tab_widget(
+                    tab_widget=tab_w,
+                    parent_window=self,
+                    step_name=step_name,
+                )
+                self._subtab_overlays.append(overlay)
+
     def _on_tab_changed(self, index: int):
-        """Refresh performance or summary dashboard when activated."""
+        """Refresh performance or summary dashboard when activated with signature loading transition."""
         tab_names = [
             "Step 1: Baseline Correction",
             "Step 2: Peak Detection",
@@ -454,15 +499,37 @@ class SpectralAnalysisApp(QMainWindow):
             "Step 6: Model Performance",
             "Analysis Summary",
         ]
-        if index < len(tab_names):
-            logger.info(f"Switched to: {tab_names[index]}")
-            self.statusBar.showMessage(f"Tab: {tab_names[index]}")
+        tab_name = tab_names[index] if index < len(tab_names) else f"Step {index + 1}"
+        logger.info(f"Switched to: {tab_name}")
+        self.statusBar.showMessage(f"Tab: {tab_name}")
 
-        current_widget = self.tabs.widget(index)
-        if current_widget is self.step6_tab:
-            self.step6_tab.refresh_if_not_cleared()
-        elif current_widget is self.summary_tab:
-            self.summary_tab.refresh_if_not_cleared()
+        # Show signature circular loader overlay over the central step tabs
+        if not hasattr(self, "_step_loader"):
+            self._step_loader = SignatureLoadingOverlay(self)
+
+        self._step_loader.show_over(
+            self.tabs,
+            title=tab_name,
+            status="Rendering charts and updating analysis…",
+            min_display_ms=120.0,
+        )
+
+        # Defer execution by 20ms so Qt paints the entrance frame smoothly
+        QTimer.singleShot(20, lambda: self._finish_tab_transition(index))
+
+    def _finish_tab_transition(self, index: int):
+        try:
+            current_widget = self.tabs.widget(index)
+            if current_widget is self.step6_tab:
+                self.step6_tab.refresh_if_not_cleared()
+            elif current_widget is self.summary_tab:
+                self.summary_tab.refresh_if_not_cleared()
+            QApplication.processEvents()
+        except Exception:
+            logger.exception("Error refreshing tab on switch")
+        finally:
+            if hasattr(self, "_step_loader"):
+                self._step_loader.finish()
 
 
 def main():

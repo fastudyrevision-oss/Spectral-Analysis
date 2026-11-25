@@ -640,11 +640,12 @@ def generate_pdf_report(
                 flowables.append(Paragraph("Pipeline Stage Counts", style_h2))
                 pipe_data = [
                     ["Stage", "Peak Count"],
-                    ["① Detected Peaks",          str(pipeline.get("stage1_detected", 0))],
-                    ["② NIST Matched",            str(pipeline.get("stage2_nist_matched", 0))],
-                    ["③ Element Ranked",          str(pipeline.get("stage3_ranked", 0))],
-                    ["④ Validated (VC ≥ 0.50)",   str(pipeline.get("stage4_validated", 0))],
-                    ["⑤ Confirmed (VC ≥ 0.70)",   str(pipeline.get("stage5_confirmed", 0))],
+                    ["① Detected Peaks",              str(pipeline.get("stage1_detected", 0))],
+                    ["② NIST Matched",                str(pipeline.get("stage2_nist_matched", 0))],
+                    ["③ Element Ranked",              str(pipeline.get("stage3_ranked", 0))],
+                    ["④ UPRSA Accepted (PQI ≥ 0.60)", str(pipeline.get("stage_uprsa_accepted", 0))],
+                    ["⑤ Validated (VC ≥ 0.50)",       str(pipeline.get("stage4_validated", 0))],
+                    ["⑥ Confirmed (VC ≥ 0.70)",       str(pipeline.get("stage5_confirmed", 0))],
                 ]
                 pipe_table = Table(pipe_data, colWidths=[11 * cm, 5 * cm])
                 pipe_table.setStyle(_base_table_style())

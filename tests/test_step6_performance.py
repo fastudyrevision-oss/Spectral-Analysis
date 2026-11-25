@@ -469,4 +469,89 @@ def test_compute_full_pipeline_returns_valid_results():
 
     # Heatmap
     assert result["heatmap_matrix"] is not None
+
+
+def test_compute_with_uprsa_result():
+    """Verify compute() populates stage_uprsa_accepted and stage_uprsa_unassigned when uprsa_result is provided."""
+    from src.io.data_models import UPRSAResult
+    uprsa_mock = UPRSAResult(
+        detected_count=10,
+        confirmed_count=4,
+        unassigned_count=6,
+        accepted_count=4,
+        rejected_count=2,
+        accepted_percentage=66.7,
+        rejected_percentage=33.3,
+        all_peaks=[],
+        accepted_peaks=[],
+        rejected_peaks=[],
+        df_all=pd.DataFrame(),
+        df_accepted=pd.DataFrame(),
+        df_rejected=pd.DataFrame(),
+        df_summary=pd.DataFrame(),
+    )
+    peaks = [make_detected_peak(300.0), make_detected_peak(400.0)]
+    matches = [make_nist_match(300.0, "Ca")]
+    ranking_df = pd.DataFrame({"Element": ["Ca"], "Wins": [5]})
+    analysis_results = {"ranking_df": ranking_df}
+    val_df = pd.DataFrame({"Wavelength_nm": [300.0], "Validation_Coefficient": [0.8], "Element": ["Ca"]})
+
+    result = calculator.compute(
+        detected_peaks=peaks,
+        matches=matches,
+        analysis_results=analysis_results,
+        validation_results=val_df,
+        uprsa_result=uprsa_mock,
+    )
+    assert result["pipeline_stages"] is not None
+    assert result["pipeline_stages"]["stage_uprsa_accepted"] == 4
+    assert result["pipeline_stages"]["stage_uprsa_unassigned"] == 6
     assert result["missing_steps"] == []
+
+
+def test_nan_element_excluded_from_heatmap_and_summary():
+    """Verify NaN/'nan' element values in matches do not leak into heatmap labels or summary counts."""
+    from src.gui.summary_widget import SummaryWidget
+    peaks = [make_detected_peak(300.0), make_detected_peak(400.0)]
+    m_valid = make_nist_match(300.0, "Fe I")
+    m_nan_float = make_nist_match(400.0, "placeholder")
+    m_nan_float.element = float("nan")
+    m_nan_str = make_nist_match(400.0, "nan")
+    matches = [m_valid, m_nan_float, m_nan_str]
+
+    ranking_df = pd.DataFrame({"Element": ["Fe I"], "Wins": [5]})
+    val_df = pd.DataFrame({"Wavelength_nm": [300.0], "Validation_Coefficient": [0.8]})
+
+    result = calculator.compute(
+        detected_peaks=peaks,
+        matches=matches,
+        analysis_results={"ranking_df": ranking_df},
+        validation_results=val_df,
+    )
+    assert result["element_labels"] == ["Fe I"]
+    assert SummaryWidget._valid_identified_elements(matches) == {"Fe I"}
+
+
+def test_heatmap_neighboring_peaks_do_not_cross_bleed():
+    """Distinct neighboring NIST lines (503.57 Fe II vs 503.90 Cu II) must not cross-bleed into [AMB]."""
+    m1 = NISTMatch(observed_wl=503.59163, matched_wl=503.56999, delta=0.02164, aki=1e6, relative_intensity=7000.0, score=3e13, element="Fe II")
+    m2 = NISTMatch(observed_wl=504.05257, matched_wl=503.90109, delta=0.15148, aki=1e6, relative_intensity=17000.0, score=4e12, element="Cu II")
+    # Also test a true conflict sharing the same reference line (400.00 nm)
+    m3 = NISTMatch(observed_wl=400.01, matched_wl=400.00, delta=0.01, aki=1e6, relative_intensity=500.0, score=1e12, element="Fe I")
+    m4 = NISTMatch(observed_wl=400.01, matched_wl=400.00, delta=0.01, aki=1e5, relative_intensity=200.0, score=1e11, element="Ti II")
+
+    val_df = pd.DataFrame({
+        "Wavelength_nm": [400.00, 503.57, 503.90],
+        "Validation_Coefficient": [0.75, 0.20, 0.01],
+    })
+    matrix, peak_labels, elem_labels = calculator._build_heatmap(val_df, [m1, m2, m3, m4])
+
+    assert "[AMB]" in peak_labels[0]
+    assert "[AMB]" not in peak_labels[1]
+    assert "[AMB]" not in peak_labels[2]
+    fe2_idx = elem_labels.index("Fe II")
+    cu2_idx = elem_labels.index("Cu II")
+    assert math.isclose(matrix[1, fe2_idx], 0.20, rel_tol=1e-9)
+    assert math.isclose(matrix[1, cu2_idx], 0.0, abs_tol=1e-12)
+    assert math.isclose(matrix[2, cu2_idx], 0.01, rel_tol=1e-9)
+    assert math.isclose(matrix[2, fe2_idx], 0.0, abs_tol=1e-12)

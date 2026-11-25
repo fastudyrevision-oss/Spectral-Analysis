@@ -106,9 +106,13 @@ class TestBug1SaveResultsStep4:
 
         save_path = str(tmp_path / "results")
 
-        with patch(
-            'src.gui.step4_widget.QFileDialog.getSaveFileName',
-            return_value=(save_path, 'CSV Files (*.csv)'),
+        with (
+            patch(
+                'src.gui.step4_widget.QFileDialog.getSaveFileName',
+                return_value=(save_path, 'CSV Files (*.csv)'),
+            ),
+            patch('src.gui.step4_widget.show_info'),
+            patch('src.gui.step4_widget.show_error'),
         ):
             # On unfixed code: NameError — name 'CSVWriter' is not defined
             # On fixed code: should complete without exception

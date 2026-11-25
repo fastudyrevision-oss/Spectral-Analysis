@@ -119,12 +119,16 @@ def load_step3():
             return None
 
         def _opt_float(val):
+            if pd.isna(val):
+                return None
             s = str(val).strip()
-            return float(s) if s else None
+            return float(s) if s and s.lower() not in ("nan", "none", "") else None
 
         def _opt_str(val):
+            if pd.isna(val):
+                return None
             s = str(val).strip()
-            return s if s else None
+            return s if s and s.lower() not in ("nan", "none", "") else None
 
         matches = [
             NISTMatch(

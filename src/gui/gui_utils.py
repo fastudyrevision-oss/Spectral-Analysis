@@ -18,7 +18,7 @@ from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QSpinBox, QDoubleSpinBox,
     QSlider, QFileDialog, QMessageBox, QProgressDialog, QPushButton, QComboBox,
     QPlainTextEdit, QMenu, QToolButton, QStyledItemDelegate, QStyle,
-    QAbstractItemView, QApplication,
+    QAbstractItemView, QApplication, QSizePolicy,
 )
 from PyQt6.QtGui import QFont, QAction, QIcon, QPixmap, QPalette, QColor, QPainter, QPen, QConicalGradient
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg as FigureCanvas
@@ -364,123 +364,37 @@ class HighDpiToolbar(_NavigationToolbar2QT):
 
 
 # ---------------------------------------------------------------------------
-# Theme-switch overlay
+# Signature circular loader & Theme-switch overlay
 # ---------------------------------------------------------------------------
 
-class ThemeSwitchOverlay(QWidget):
+from src.gui.signature_loader import (
+    SignatureCircularProgress,
+    SignatureLoadingOverlay,
+    ease_out_cubic,
+    ease_in_out_sine,
+)
+
+
+class ThemeSwitchOverlay(SignatureLoadingOverlay):
     """Full-window semi-transparent overlay shown while the theme is switching.
 
-    Displays a spinning arc progress indicator and a short status message so
-    the user gets immediate feedback that the UI is responding rather than
-    frozen.  Call :meth:`show_over` to attach it to a parent window, and
-    :meth:`finish` to dismiss it once the switch is complete.
-
-    Usage (inside the main window)::
-
-        self._theme_overlay = ThemeSwitchOverlay(self)
-        self._theme_overlay.show_over(self, "Switching to Light Theme…")
-        QApplication.processEvents()          # let Qt paint the overlay
-        # … do the heavy theme work …
-        self._theme_overlay.finish()
+    Uses the signature circular plasma loader to provide cohesive, smooth
+    visual feedback while stylesheets and widgets are recalculated.
     """
 
-    _ARC_SIZE   = 56     # diameter of the spinner ring (px)
-    _ARC_WIDTH  =  5     # pen width of the ring
-    _SPIN_STEP  = 12     # degrees advanced per timer tick
-    _TICK_MS    = 30     # timer interval in milliseconds
-
-    def __init__(self, parent: QWidget | None = None) -> None:
-        super().__init__(parent)
-        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, False)
-        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
-        self.setWindowFlags(Qt.WindowType.FramelessWindowHint)
-
-        self._angle   = 0      # current start angle of the arc (degrees × 16 for Qt)
-        self._label   = ""
-
-        self._timer = QTimer(self)
-        self._timer.setInterval(self._TICK_MS)
-        self._timer.timeout.connect(self._tick)
-
-    # ------------------------------------------------------------------
-    # Public API
-    # ------------------------------------------------------------------
-
-    def show_over(self, window: QWidget, message: str = "Switching theme…") -> None:
-        """Resize to cover *window* and make visible."""
-        self._label = message
-        self._angle = 0
-        self.setParent(window)
-        self.resize(window.size())
-        self.raise_()
-        self.show()
-        self._timer.start()
-
-    def finish(self) -> None:
-        """Stop the spinner and hide the overlay."""
-        self._timer.stop()
-        self.hide()
-
-    # ------------------------------------------------------------------
-    # Internal
-    # ------------------------------------------------------------------
-
-    def _tick(self) -> None:
-        self._angle = (self._angle + self._SPIN_STEP) % 360
-        self.update()
-
-    def paintEvent(self, _event) -> None:  # noqa: N802
-        from src.gui.theme import is_dark
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-
-        # ── Background scrim ──────────────────────────────────────────
-        scrim = QColor(15, 16, 22, 210) if is_dark() else QColor(240, 242, 248, 210)
-        painter.fillRect(self.rect(), scrim)
-
-        cx = self.width()  // 2
-        cy = self.height() // 2
-        r  = self._ARC_SIZE // 2
-
-        # ── Spinner ring (track) ──────────────────────────────────────
-        track_col = QColor(80, 90, 120, 100) if is_dark() else QColor(180, 190, 210, 140)
-        pen = QPen(track_col, self._ARC_WIDTH, Qt.PenStyle.SolidLine,
-                   Qt.PenCapStyle.RoundCap)
-        painter.setPen(pen)
-        rect = QRectF(cx - r, cy - r, self._ARC_SIZE, self._ARC_SIZE)
-        painter.drawEllipse(rect)
-
-        # ── Spinner arc (progress) ────────────────────────────────────
-        arc_col = QColor("#3FA9F5") if is_dark() else QColor("#2A7FCC")
-        pen.setColor(arc_col)
-        painter.setPen(pen)
-        # Qt angles: 0° = 3 o'clock, positive = counter-clockwise
-        # We want clockwise rotation so negate the angle.
-        start_angle = (90 - self._angle) * 16   # 12 o'clock start, rotating CW
-        span_angle  = -120 * 16                  # 120° arc sweep
-        painter.drawArc(rect, start_angle, span_angle)
-
-        # ── Label ─────────────────────────────────────────────────────
-        text_col = QColor("#F0F2F5") if is_dark() else QColor("#1A1C24")
-        painter.setPen(QPen(text_col))
-        font = painter.font()
-        font.setFamily("Segoe UI")
-        font.setPointSize(10)
-        font.setWeight(QFont.Weight.DemiBold)
-        painter.setFont(font)
-        painter.drawText(
-            0, cy + r + 18, self.width(), 28,
-            Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop,
-            self._label,
+    def show_over(
+        self,
+        window: QWidget,
+        message: str = "Switching theme…",
+        min_display_ms: float = 80.0,
+    ) -> None:
+        """Cover *window* and play signature entrance animation."""
+        super().show_over(
+            window,
+            title="Theme Transition",
+            status=message,
+            min_display_ms=min_display_ms,
         )
-
-        painter.end()
-
-    def resizeEvent(self, event) -> None:  # noqa: N802
-        """Keep overlay covering the full parent window if it resizes."""
-        if self.parent():
-            self.resize(self.parent().size())
-        super().resizeEvent(event)
 
 
 class WorkerThread(QThread):
@@ -1230,7 +1144,8 @@ class NotesPanel(QWidget):
         # Live "last message" preview shown while collapsed
         self._preview_lbl = QLabel("")
         self._preview_lbl.setStyleSheet(f"color: {C_TEXT_MUTED}; font-size: 8pt;")
-        self._preview_lbl.setMaximumWidth(600)
+        from PyQt6.QtWidgets import QSizePolicy as _QSP
+        self._preview_lbl.setSizePolicy(_QSP.Policy.Ignored, _QSP.Policy.Preferred)
         from PyQt6.QtCore import Qt as _Qt
         self._preview_lbl.setAlignment(_Qt.AlignmentFlag.AlignLeft | _Qt.AlignmentFlag.AlignVCenter)
         header_row.addWidget(self._preview_lbl, stretch=1)
@@ -1666,3 +1581,173 @@ def on_copy_table_clicked(
     # Update label
     current_base = base_label or row_label.text().split(" ·")[0]
     row_label.setText(f"{current_base}  ·  copied to clipboard")
+
+
+class StepHeaderWithInstructions(QWidget):
+    """
+    Step title row with a compact info icon button that toggles an expandable
+    instruction banner below the title.
+
+    Collapsed by default so the text description stays hidden under the icon
+    until clicked. Adapts its colours dynamically to the active Dark/Light theme.
+    """
+
+    def __init__(
+        self,
+        title_text: str,
+        instructions_text: str,
+        title_size: int = 13,
+        expanded: bool = False,
+        parent: Optional[QWidget] = None,
+    ):
+        super().__init__(parent)
+        self._title_size = title_size
+        self._expanded = expanded
+
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(6)
+
+        header_row = QHBoxLayout()
+        header_row.setContentsMargins(0, 0, 0, 0)
+        header_row.setSpacing(6)
+
+        self.title_label = QLabel(title_text)
+        tf = QFont()
+        tf.setBold(True)
+        tf.setPointSize(12)
+        self.title_label.setFont(tf)
+        self.title_label.setWordWrap(True)
+        header_row.addWidget(self.title_label, stretch=1)
+
+        self.toggle_btn = QToolButton()
+        self.toggle_btn.setCheckable(True)
+        self.toggle_btn.setChecked(expanded)
+        self.toggle_btn.setFixedSize(26, 26)
+        self.toggle_btn.setText("ⓘ")
+        self.toggle_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.toggle_btn.setAccessibleName("Toggle step instructions")
+        self.toggle_btn.toggled.connect(self._on_toggled)
+        header_row.addWidget(
+            self.toggle_btn,
+            stretch=0,
+            alignment=Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignRight,
+        )
+
+        outer.addLayout(header_row)
+
+        self.instructions_label = QLabel(instructions_text)
+        self.instructions_label.setWordWrap(True)
+        self.instructions_label.setSizePolicy(
+            QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Minimum
+        )
+        self.instructions_label.setVisible(expanded)
+        outer.addWidget(self.instructions_label)
+
+        self._update_tooltip(expanded)
+        self.apply_theme()
+
+    def _update_tooltip(self, expanded: bool) -> None:
+        self.toggle_btn.setToolTip(
+            "Hide step instructions (F1)" if expanded else "Show step instructions (F1)"
+        )
+
+    def _on_toggled(self, checked: bool) -> None:
+        self._expanded = checked
+        self.instructions_label.setVisible(checked)
+        self._update_tooltip(checked)
+        self.updateGeometry()
+
+    def is_expanded(self) -> bool:
+        return self._expanded
+
+    def set_expanded(self, expanded: bool) -> None:
+        self.toggle_btn.setChecked(expanded)
+
+    def apply_theme(self) -> None:
+        """Refresh title, icon button, and instruction banner styles for current theme."""
+        from src.gui.theme import (
+            step_title_font,
+            instruction_banner_style,
+            instruction_toggle_button_style,
+        )
+        self.title_label.setStyleSheet(step_title_font(self._title_size))
+        self.toggle_btn.setStyleSheet(instruction_toggle_button_style())
+        self.instructions_label.setStyleSheet(instruction_banner_style())
+
+
+class CollapsibleSection(QWidget):
+    """
+    Collapsible container for Parameters / Advanced Settings sections.
+
+    Collapsed by default to keep the control panel compact; clicking the header
+    expands or collapses the inner controls without affecting their values or
+    signals. Adapts its colours to Dark/Light theme via ``apply_theme()``.
+    """
+
+    def __init__(
+        self,
+        title: str = "Parameters / Advanced Settings",
+        expanded: bool = False,
+        parent: Optional[QWidget] = None,
+    ):
+        super().__init__(parent)
+        self._title = title
+        self._expanded = expanded
+
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(4)
+
+        self.toggle_btn = QToolButton()
+        self.toggle_btn.setCheckable(True)
+        self.toggle_btn.setChecked(expanded)
+        self.toggle_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.toggle_btn.setSizePolicy(
+            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed
+        )
+        self.toggle_btn.toggled.connect(self._on_toggled)
+        outer.addWidget(self.toggle_btn)
+
+        self._body = QWidget()
+        self._body.setVisible(expanded)
+        self._body_container = QVBoxLayout(self._body)
+        self._body_container.setContentsMargins(6, 4, 6, 4)
+        self._body_container.setSpacing(4)
+        outer.addWidget(self._body)
+
+        self._sync_header_text(expanded)
+        self.apply_theme()
+
+    def setContentLayout(self, content_layout) -> None:
+        """Attach a QVBoxLayout / QHBoxLayout / QGridLayout inside the body."""
+        # Clear any existing layout items if re-set
+        while self._body_container.count():
+            item = self._body_container.takeAt(0)
+            if item.widget():
+                item.widget().setParent(None)
+        self._body_container.addLayout(content_layout)
+
+    def _sync_header_text(self, expanded: bool) -> None:
+        arrow = "▾" if expanded else "▸"
+        self.toggle_btn.setText(f"{arrow}  {self._title}")
+        self.toggle_btn.setToolTip(
+            f"Click to hide {self._title}" if expanded else f"Click to show {self._title}"
+        )
+
+    def _on_toggled(self, checked: bool) -> None:
+        self._expanded = checked
+        self._body.setVisible(checked)
+        self._sync_header_text(checked)
+        self.updateGeometry()
+
+    def is_expanded(self) -> bool:
+        return self._expanded
+
+    def set_expanded(self, expanded: bool) -> None:
+        self.toggle_btn.setChecked(expanded)
+
+    def apply_theme(self) -> None:
+        """Refresh toggle button style for the active Dark/Light theme."""
+        from src.gui.theme import collapsible_section_header_style
+        self.toggle_btn.setStyleSheet(collapsible_section_header_style())

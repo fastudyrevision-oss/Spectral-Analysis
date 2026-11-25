@@ -30,6 +30,8 @@ from src.gui.gui_utils import (
     FileHistory, RecentFilesButton,
     show_error, show_info,
     on_copy_table_clicked,
+    StepHeaderWithInstructions,
+    CollapsibleSection,
 )
 from src.gui.theme import (
     primary_button_style, instruction_banner_style, step_title_font,
@@ -95,14 +97,8 @@ class Step1Widget(QWidget):
         panel = QWidget()
         layout = QVBoxLayout()
 
-        title = QLabel("Step 1: SG-ALS Baseline Correction")
-        tf = QFont(); tf.setBold(True); tf.setPointSize(12)
-        title.setFont(tf)
-        title.setStyleSheet(step_title_font(13))
-        layout.addWidget(title)
-        self._title_label = title
-
-        instructions = QLabel(
+        self._header = StepHeaderWithInstructions(
+            "Step 1: SG-ALS Baseline Correction",
             "📋 Instructions:\n"
             "1. Click 'Spectrum File' to select your raw LIBS spectrum CSV.\n"
             "   • File must have a 'Wavelength' column and an 'Intensity' (or 'Signal'/'Counts') column.\n"
@@ -114,12 +110,11 @@ class Step1Widget(QWidget):
             "3. Click 'Process' to run SG smoothing + ALS baseline correction.\n"
             "4. Use the chart tabs on the right to inspect the results.\n"
             "5. Corrected spectrum is automatically passed to Step 2, Step 5, and UPRSA in-memory.\n"
-            "   • Optional: Click 'Save Results' to export processed CSV and plots for reporting."
+            "   • Optional: Click 'Save Results' to export processed CSV and plots for reporting.",
         )
-        instructions.setWordWrap(True)
-        instructions.setStyleSheet(instruction_banner_style())
-        layout.addWidget(instructions)
-        self._instructions_label = instructions
+        layout.addWidget(self._header)
+        self._title_label = self._header.title_label
+        self._instructions_label = self._header.instructions_label
 
         file_group = QGroupBox("Input File")
         fl = QVBoxLayout()
@@ -155,8 +150,9 @@ class Step1Widget(QWidget):
         file_group.setLayout(fl)
         layout.addWidget(file_group)
 
-        params_group = QGroupBox("Parameters")
+        self._params_section = CollapsibleSection("Parameters / Advanced Settings")
         pl = QVBoxLayout()
+        pl.setContentsMargins(0, 0, 0, 0)
         self.lambda_control = ParameterControl(
             "Lambda (λ)", 1e3, 1e6, STEP1_PARAMS['LAMBDA'], step=1e4, decimals=0)
         pl.addWidget(self.lambda_control)
@@ -172,8 +168,8 @@ class Step1Widget(QWidget):
         self.poly_control = ParameterControl(
             "SG Poly Order", 1, 5, STEP1_PARAMS['POLY'], step=1, decimals=0)
         pl.addWidget(self.poly_control)
-        params_group.setLayout(pl)
-        layout.addWidget(params_group)
+        self._params_section.setContentLayout(pl)
+        layout.addWidget(self._params_section)
 
         self.process_button = QPushButton("⚙  Process")
         self.process_button.setStyleSheet(primary_button_style())
@@ -364,9 +360,9 @@ class Step1Widget(QWidget):
     def apply_theme(self) -> None:
         """Update inline styles and chart colours when theme changes."""
         from src.gui import theme as _theme
-        # Refresh inline-styled labels
-        self._title_label.setStyleSheet(step_title_font(13))
-        self._instructions_label.setStyleSheet(instruction_banner_style())
+        # Refresh inline-styled labels & header
+        self._header.apply_theme()
+        self._params_section.apply_theme()
         # Update all 5 chart canvases
         chart_bg = _theme.get_chart_bg()
         for fig, canvas, ax in [

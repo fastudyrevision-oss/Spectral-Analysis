@@ -21,7 +21,7 @@ from scipy.signal import find_peaks, peak_prominences
 from src import setup_logger
 from src.config import UPRSA_PARAMS
 from src.exceptions import ProcessingError
-from src.io.data_models import DetectedPeak, ProcessedSpectra, UPRSAPeak, UPRSAResult
+from src.io.data_models import DetectedPeak, ProcessedSpectra, RawSpectra, UPRSAPeak, UPRSAResult
 
 logger = setup_logger(__name__)
 
@@ -305,6 +305,9 @@ class UPRSAAnalyzer:
         if isinstance(processed_input, ProcessedSpectra):
             spectrum_wl = np.asarray(processed_input.wavelength, dtype=float)
             spectrum_int = np.asarray(processed_input.corrected, dtype=float)
+        elif isinstance(processed_input, RawSpectra):
+            spectrum_wl = np.asarray(processed_input.wavelength, dtype=float)
+            spectrum_int = np.asarray(processed_input.intensity, dtype=float)
         elif isinstance(processed_input, pd.DataFrame):
             wl_col = find_wavelength_column(processed_input)
             int_col = find_intensity_column(processed_input)
@@ -316,6 +319,12 @@ class UPRSAAnalyzer:
         elif isinstance(processed_input, (tuple, list)) and len(processed_input) == 2:
             spectrum_wl = np.asarray(processed_input[0], dtype=float)
             spectrum_int = np.asarray(processed_input[1], dtype=float)
+        elif hasattr(processed_input, "wavelength") and hasattr(processed_input, "corrected"):
+            spectrum_wl = np.asarray(processed_input.wavelength, dtype=float)
+            spectrum_int = np.asarray(processed_input.corrected, dtype=float)
+        elif hasattr(processed_input, "wavelength") and hasattr(processed_input, "intensity"):
+            spectrum_wl = np.asarray(processed_input.wavelength, dtype=float)
+            spectrum_int = np.asarray(processed_input.intensity, dtype=float)
         else:
             raise ProcessingError(f"Unsupported processed spectrum input type: {type(processed_input)}")
 

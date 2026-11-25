@@ -429,7 +429,7 @@ class TestStep5ResultsTablePreservation:
 
         widget._populate_results_table()
 
-        vc_item = widget.results_table.item(0, 1)
+        vc_item = widget.results_table.item(0, 3)
         assert vc_item is not None
         assert vc_item.text() == 'N/A', (
             f"Expected 'N/A' for NaN VC, got '{vc_item.text()}'"
@@ -510,9 +510,13 @@ class TestStep5SaveReportPreservation:
 
         save_path = str(tmp_path / "report.csv")
 
-        with patch(
-            'src.gui.step5_widget.QFileDialog.getSaveFileName',
-            return_value=(save_path, 'CSV Files (*.csv)'),
+        with (
+            patch(
+                'src.gui.step5_widget.QFileDialog.getSaveFileName',
+                return_value=(save_path, 'CSV Files (*.csv)'),
+            ),
+            patch('src.gui.step5_widget.show_info'),
+            patch('src.gui.step5_widget.show_error'),
         ):
             widget._on_save_clicked()
 
@@ -533,9 +537,13 @@ class TestStep5SaveReportPreservation:
 
         save_path = str(tmp_path / "report_roundtrip.csv")
 
-        with patch(
-            'src.gui.step5_widget.QFileDialog.getSaveFileName',
-            return_value=(save_path, 'CSV Files (*.csv)'),
+        with (
+            patch(
+                'src.gui.step5_widget.QFileDialog.getSaveFileName',
+                return_value=(save_path, 'CSV Files (*.csv)'),
+            ),
+            patch('src.gui.step5_widget.show_info'),
+            patch('src.gui.step5_widget.show_error'),
         ):
             widget._on_save_clicked()
 
@@ -606,9 +614,13 @@ class TestStep5SaveReportPreservation:
         import uuid
         save_path = str(tmp_path / f"pbt_report_{uuid.uuid4().hex}.csv")
 
-        with patch(
-            'src.gui.step5_widget.QFileDialog.getSaveFileName',
-            return_value=(save_path, 'CSV Files (*.csv)'),
+        with (
+            patch(
+                'src.gui.step5_widget.QFileDialog.getSaveFileName',
+                return_value=(save_path, 'CSV Files (*.csv)'),
+            ),
+            patch('src.gui.step5_widget.show_info'),
+            patch('src.gui.step5_widget.show_error'),
         ):
             widget._on_save_clicked()
 

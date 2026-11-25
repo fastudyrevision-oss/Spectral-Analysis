@@ -18,7 +18,7 @@ from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QLabel,
     QTableWidget, QTableWidgetItem, QHeaderView, QSplitter,
     QScrollArea, QTabWidget, QProgressBar, QFileDialog, QApplication,
-    QStyledItemDelegate, QStyleOptionViewItem, QComboBox,
+    QStyledItemDelegate, QStyleOptionViewItem, QButtonGroup, QSizePolicy,
 )
 from PyQt6.QtGui import QFont, QColor, QPainter, QPalette
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
@@ -28,7 +28,14 @@ from src import setup_logger
 from src.core.step6_performance import PerformanceCalculator
 from src.gui.charts import ChartEngine
 from src.gui.export_engine import export_step6_csv, export_step6_png, generate_pdf_report
-from src.gui.gui_utils import HighDpiToolbar as NavigationToolbar2QT, style_toolbar, WorkerThread, show_error, show_info
+from src.gui.gui_utils import (
+    HighDpiToolbar as NavigationToolbar2QT,
+    style_toolbar,
+    WorkerThread,
+    show_error,
+    show_info,
+    StepHeaderWithInstructions,
+)
 from src.gui.theme import (
     primary_button_style, secondary_button_style, step_title_font, summary_banner_style,
     progress_bar_style, instruction_banner_style,
@@ -104,6 +111,7 @@ class Step6Widget(QWidget):
         step4_tab,
         step5_tab,
         step1_tab=None,
+        uprsa_tab=None,
         file_history=None,
         notes_panel=None,
     ):
@@ -115,6 +123,7 @@ class Step6Widget(QWidget):
         self.step4_tab = step4_tab
         self.step5_tab = step5_tab
         self.step1_tab = step1_tab
+        self.uprsa_tab = uprsa_tab
         self.file_history = file_history
         self.notes_panel = notes_panel
 
@@ -141,15 +150,19 @@ class Step6Widget(QWidget):
         panel = QWidget()
         layout = QVBoxLayout(panel)
 
-        # ── Title ──────────────────────────────────────────────────────
-        title = QLabel("Step 6: Model Performance")
-        tf = QFont()
-        tf.setBold(True)
-        tf.setPointSize(12)
-        title.setFont(tf)
-        title.setStyleSheet(step_title_font(13))
-        layout.addWidget(title)
-        self._title_label = title
+        # ── Title & Collapsible Instructions ──────────────────────────
+        self._header = StepHeaderWithInstructions(
+            "Step 6: Model Performance",
+            "📋 Instructions:\n"
+            "1. Complete Steps 2–5 (and optionally UPRSA) to populate upstream pipeline results.\n"
+            "2. Click 'Compute Metrics' to evaluate precision, recall, F1, and peak attribution.\n"
+            "3. Inspect the 4 diagnostic tabs on the right (Summary, NIST Cross-Match, "
+            "Element Correlation, and Metric Definitions).\n"
+            "4. Use 'Export CSV / PNG / PDF' to save performance reports.",
+        )
+        layout.addWidget(self._header)
+        self._title_label = self._header.title_label
+        self._instructions_label = self._header.instructions_label
 
         # ── Status / summary banner ────────────────────────────────────
         self.summary_banner = QLabel("Run Steps 2–5 then click Compute Metrics.")
@@ -252,8 +265,8 @@ class Step6Widget(QWidget):
         tab7 = self._wrap_canvas(self.canvas7, self.toolbar7)
         self.chart_tabs.addTab(tab7, " Ranking")
 
-        # Fig 11: Pipeline Funnel — taller figure to accommodate 5 stages
-        self.fig11 = Figure(figsize=(8, 7), dpi=100)
+        # Fig 11: Pipeline Funnel — taller figure to accommodate 6 stages
+        self.fig11 = Figure(figsize=(8, 8.5), dpi=100)
         self.fig11.patch.set_facecolor(chart_bg)
         self.ax11 = self.fig11.add_subplot(111)
         self.canvas11 = FigureCanvasQTAgg(self.fig11)
@@ -295,16 +308,45 @@ class Step6Widget(QWidget):
     @staticmethod
     def _wrap_canvas(canvas: FigureCanvasQTAgg, toolbar: NavigationToolbar2QT) -> QWidget:
         """Wrap a canvas + toolbar into a container widget."""
+        canvas.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         container = QWidget()
         cl = QVBoxLayout(container)
         cl.setContentsMargins(0, 0, 0, 0)
         cl.setSpacing(2)
-        cl.addWidget(canvas)
+        cl.addWidget(canvas, stretch=1)
         cl.addWidget(toolbar)
         return container
 
+    def _heatmap_pill_style(self) -> str:
+        """Theme-aware stylesheet for segmented heatmap filter pills."""
+        if is_dark():
+            bg, fg, border = C_BG_RAISED, C_TEXT2, C_BORDER
+        else:
+            bg, fg, border = L_BG_RAISED, L_TEXT2, "#CBD5E1"
+        return f"""
+            QPushButton {{
+                background-color: {bg};
+                color: {fg};
+                border: 1px solid {border};
+                border-radius: 4px;
+                padding: 4px 10px;
+                font-size: 11px;
+                font-weight: 500;
+            }}
+            QPushButton:hover {{
+                border-color: {C_ACCENT};
+            }}
+            QPushButton:checked {{
+                background-color: {C_ACCENT};
+                color: #FFFFFF;
+                border-color: {C_ACCENT};
+                font-weight: 600;
+            }}
+        """
+
     def _create_heatmap_tab(self, chart_bg: str) -> QWidget:
-        """Create the Heatmap tab with view filter controls (Ambiguous / Matched / All)."""
+        """Create the Heatmap tab with segmented view filter controls (Matched / Conflicts / All)."""
+        self.canvas12.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         container = QWidget()
         cl = QVBoxLayout(container)
         cl.setContentsMargins(6, 6, 6, 4)
@@ -312,33 +354,35 @@ class Step6Widget(QWidget):
 
         ctrl_bar = QHBoxLayout()
         ctrl_bar.setContentsMargins(4, 2, 4, 4)
-        ctrl_bar.setSpacing(8)
+        ctrl_bar.setSpacing(6)
 
-        lbl = QLabel("Filter:")
-        lbl.setStyleSheet(f"color: {C_TEXT2}; font-size: 11px; font-weight: bold;")
-        ctrl_bar.addWidget(lbl)
+        self._heatmap_filter_lbl = QLabel("View:")
+        self._heatmap_filter_lbl.setStyleSheet(f"color: {C_TEXT2}; font-size: 11px; font-weight: bold;")
+        ctrl_bar.addWidget(self._heatmap_filter_lbl)
 
-        self.heatmap_filter_combo = QComboBox()
-        self.heatmap_filter_combo.addItem("⚡ Ambiguous Peaks Only", "ambiguous")
-        self.heatmap_filter_combo.addItem("✓ Matched Peaks Only", "matched")
-        self.heatmap_filter_combo.addItem("🔍 All Peaks", "all")
-        self.heatmap_filter_combo.setToolTip("Filter heatmap: focus on conflicting peaks, non-zero matches, or full matrix")
-        self.heatmap_filter_combo.setStyleSheet(f"""
-            QComboBox {{
-                background-color: {C_BG_RAISED};
-                color: {C_TEXT};
-                border: 1px solid {C_BORDER};
-                border-radius: 4px;
-                padding: 3px 8px;
-                font-size: 11px;
-                min-width: 170px;
-            }}
-            QComboBox:hover {{
-                border-color: {C_ACCENT};
-            }}
-        """)
-        self.heatmap_filter_combo.currentIndexChanged.connect(self._on_heatmap_filter_changed)
-        ctrl_bar.addWidget(self.heatmap_filter_combo)
+        self._heatmap_filter_mode = "matched"
+        self._heatmap_filter_group = QButtonGroup(self)
+        self._heatmap_filter_group.setExclusive(True)
+        self._heatmap_filter_btns: dict[str, QPushButton] = {}
+
+        btn_specs = [
+            ("matched", "✓ Active VC", "Show evaluated lines with |VC| > 0.005 (default)"),
+            ("ambiguous", "⚡ Conflicts", "Show only peaks with multiple competing candidate elements"),
+            ("all", "🔍 All Lines", "Show the full evaluated peak × element matrix"),
+        ]
+        pill_qss = self._heatmap_pill_style()
+        for mode, text, tip in btn_specs:
+            btn = QPushButton(text)
+            btn.setCheckable(True)
+            btn.setChecked(mode == self._heatmap_filter_mode)
+            btn.setToolTip(tip)
+            btn.setStyleSheet(pill_qss)
+            btn.clicked.connect(lambda _chk, m=mode: self._on_heatmap_filter_changed(m))
+            self._heatmap_filter_group.addButton(btn)
+            self._heatmap_filter_btns[mode] = btn
+            ctrl_bar.addWidget(btn)
+
+        ctrl_bar.addSpacing(8)
 
         self.heatmap_info_label = QLabel("")
         self.heatmap_info_label.setStyleSheet(f"color: {C_TEXT_MUTED}; font-size: 11px;")
@@ -346,12 +390,14 @@ class Step6Widget(QWidget):
 
         ctrl_bar.addStretch()
         cl.addLayout(ctrl_bar)
-        cl.addWidget(self.canvas12)
+        cl.addWidget(self.canvas12, stretch=1)
         cl.addWidget(self.toolbar12)
         return container
 
-    def _on_heatmap_filter_changed(self) -> None:
-        """Slot called when user changes heatmap view filter."""
+    def _on_heatmap_filter_changed(self, mode: str | None = None) -> None:
+        """Slot called when user switches heatmap view filter."""
+        if mode is not None:
+            self._heatmap_filter_mode = mode
         self._update_chart_fig12()
 
     def _create_summary_table(self) -> QWidget:
@@ -596,6 +642,7 @@ QPushButton:disabled {{
         matches = getattr(self.step3_tab, "matches", None)
         analysis_results = getattr(self.step4_tab, "analysis_results", None)
         validation_results = getattr(self.step5_tab, "validation_results", None)
+        uprsa_result = getattr(self.uprsa_tab, "uprsa_result", None) if self.uprsa_tab is not None else None
 
         # processed_data lives on step1_tab when Step 1 baseline correction was
         # used, but also on step2_tab (loaded directly for peak detection).
@@ -613,6 +660,7 @@ QPushButton:disabled {{
             analysis_results=analysis_results,
             validation_results=validation_results,
             processed_data=processed_data,
+            uprsa_result=uprsa_result,
         )
         return result
 
@@ -709,6 +757,7 @@ QPushButton:disabled {{
                     "stage1_detected": pipeline.get("stage1_detected", 0),
                     "stage2_nist_matched": pipeline.get("stage2_nist_matched", 0),
                     "stage3_ranked": pipeline.get("stage3_ranked", 0),
+                    "stage_uprsa_accepted": pipeline.get("stage_uprsa_accepted", 0),
                     "stage4_validated": pipeline.get("stage4_validated", 0),
                     "stage5_confirmed": pipeline.get("stage5_confirmed", 0),
                 }
@@ -734,21 +783,30 @@ QPushButton:disabled {{
             peak_labels = self.performance_results.get("peak_labels", [])
             element_labels = self.performance_results.get("element_labels", [])
 
-        filter_mode = "ambiguous"
-        if hasattr(self, "heatmap_filter_combo"):
-            filter_mode = self.heatmap_filter_combo.currentData() or "ambiguous"
+        filter_mode = getattr(self, "_heatmap_filter_mode", "matched")
 
         meta = ChartEngine.render_correlation_heatmap(
             self.ax12, matrix, peak_labels, element_labels, filter_mode=filter_mode
         )
 
-        if hasattr(self, "heatmap_info_label") and meta:
-            n_amb = meta.get("n_ambiguous", 0)
-            n_matched = meta.get("n_matched", 0)
-            n_total = meta.get("n_total", 0)
+        n_amb = meta.get("n_ambiguous", 0) if meta else 0
+        n_matched = meta.get("n_matched", 0) if meta else 0
+        n_total = meta.get("n_total", 0) if meta else 0
+
+        if hasattr(self, "_heatmap_filter_btns"):
+            if n_total > 0:
+                self._heatmap_filter_btns["matched"].setText(f"✓ Active VC ({n_matched})")
+                self._heatmap_filter_btns["ambiguous"].setText(f"⚡ Conflicts ({n_amb})")
+                self._heatmap_filter_btns["all"].setText(f"🔍 All Lines ({n_total})")
+            else:
+                self._heatmap_filter_btns["matched"].setText("✓ Active VC")
+                self._heatmap_filter_btns["ambiguous"].setText("⚡ Conflicts")
+                self._heatmap_filter_btns["all"].setText("🔍 All Lines")
+
+        if hasattr(self, "heatmap_info_label"):
             if n_total > 0:
                 self.heatmap_info_label.setText(
-                    f"Ambiguous: {n_amb}  |  Matched: {n_matched}  |  Total Detected: {n_total}"
+                    f"Evaluated Lines: {n_total}  |  Active VC (>0.005): {n_matched}  |  Conflicts: {n_amb}"
                 )
             else:
                 self.heatmap_info_label.setText("")
@@ -1027,11 +1085,19 @@ QPushButton:disabled {{
             canvas.draw()
 
         # Refresh label styles for the new theme
-        self._title_label.setStyleSheet(step_title_font(13))
+        self._header.apply_theme()
         self.summary_banner.setStyleSheet(summary_banner_style())
         self.info_label.setStyleSheet(instruction_banner_style())
         self.reload_button.setStyleSheet(secondary_button_style())
         self.clear_button.setStyleSheet(secondary_button_style())
+        if hasattr(self, "_heatmap_filter_btns"):
+            pill_qss = self._heatmap_pill_style()
+            for btn in self._heatmap_filter_btns.values():
+                btn.setStyleSheet(pill_qss)
+            text_c = C_TEXT2 if is_dark() else L_TEXT2
+            muted_c = C_TEXT_MUTED if is_dark() else L_TEXT2
+            self._heatmap_filter_lbl.setStyleSheet(f"color: {text_c}; font-size: 11px; font-weight: bold;")
+            self.heatmap_info_label.setStyleSheet(f"color: {muted_c}; font-size: 11px;")
         # Restyle all navigation toolbars so icons are visible in light theme
         for tb in [self.toolbar7, self.toolbar11, self.toolbar12, self.toolbar14]:
             style_toolbar(tb)

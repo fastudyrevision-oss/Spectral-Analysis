@@ -51,13 +51,15 @@ STAGE_LABELS: list[str] = [
     "① Detected Peaks",
     "② NIST Matched",
     "③ Element Ranked",
-    "④ Validated (VC≥0.50)",
-    "⑤ Confirmed (VC≥0.70)",
+    "④ UPRSA Accepted",
+    "⑤ Validated (VC≥0.50)",
+    "⑥ Confirmed (VC≥0.70)",
 ]
 STAGE_KEYS: list[str] = [
     "stage1_detected",
     "stage2_nist_matched",
     "stage3_ranked",
+    "stage_uprsa_accepted",
     "stage4_validated",
     "stage5_confirmed",
 ]
@@ -563,8 +565,12 @@ class ChartEngine:
         ax.clear()
         fig = ax.get_figure()
         try:
-            identified = [m for m in (matches or [])
-                          if getattr(m, "element", None) not in (None, "", "—")]
+            identified = [
+                m for m in (matches or [])
+                if getattr(m, "element", None) not in (None, "", "—")
+                and not (isinstance(m.element, float) and math.isnan(m.element))
+                and str(m.element).strip().lower() not in ("nan", "none", "")
+            ]
             if not identified:
                 ChartEngine._show_placeholder(ax, "No elements identified")
                 ChartEngine.apply_dark_style(fig, ax)
@@ -608,9 +614,13 @@ class ChartEngine:
         ax.clear()
         fig = ax.get_figure()
         try:
-            identified = [m for m in (matches or [])
-                          if getattr(m, "element", None) not in (None, "", "—")
-                          and getattr(m, "score", 0)]
+            identified = [
+                m for m in (matches or [])
+                if getattr(m, "element", None) not in (None, "", "—")
+                and not (isinstance(m.element, float) and math.isnan(m.element))
+                and str(m.element).strip().lower() not in ("nan", "none", "")
+                and getattr(m, "score", 0)
+            ]
             if not identified:
                 ChartEngine._show_placeholder(ax, "No data available")
                 ChartEngine.apply_dark_style(fig, ax)
@@ -738,14 +748,14 @@ class ChartEngine:
                     p_labels = [p_labels[i] for i in sel_rows]
                     # Prune element columns with zero correlations in ambiguous subset
                     col_has_val = np.array([np.any(np.abs(mat[:, j]) > 0.005) for j in range(mat.shape[1])])
-                    if np.sum(col_has_val) >= 2:
+                    if np.sum(col_has_val) >= 1:
                         sel_cols = np.where(col_has_val)[0]
                         mat = mat[:, sel_cols]
                         e_labels = [e_labels[j] for j in sel_cols]
-                    title_text = f"Ambiguous Peaks vs Elements ({n_amb} Conflicting Peaks)"
+                    title_text = f"Conflicting Peaks vs Elements ({n_amb} Conflicts)"
                 else:
                     ChartEngine._show_placeholder(
-                        ax, "No ambiguous peaks found\nAll detected peaks were uniquely matched"
+                        ax, "No conflicting peaks found\nAll matched peaks are uniquely attributed"
                     )
                     ChartEngine.apply_dark_style(fig, ax)
                     return meta
@@ -756,17 +766,17 @@ class ChartEngine:
                     mat = mat[sel_rows, :]
                     p_labels = [p_labels[i] for i in sel_rows]
                     col_has_val = np.array([np.any(np.abs(mat[:, j]) > 0.005) for j in range(mat.shape[1])])
-                    if np.sum(col_has_val) >= 2:
+                    if np.sum(col_has_val) >= 1:
                         sel_cols = np.where(col_has_val)[0]
                         mat = mat[:, sel_cols]
                         e_labels = [e_labels[j] for j in sel_cols]
-                    title_text = f"Matched Peaks vs Elements ({n_match} Peaks)"
+                    title_text = f"Active Validated Peaks vs Elements ({n_match} Lines)"
                 else:
-                    ChartEngine._show_placeholder(ax, "No matched peaks found")
+                    ChartEngine._show_placeholder(ax, "No active validated peaks (|VC| > 0.005)")
                     ChartEngine.apply_dark_style(fig, ax)
                     return meta
             else:
-                title_text = "Ambiguous Peaks vs Elements (VC correlation)"
+                title_text = f"Peak–Element Validation Matrix ({n_orig_rows} Lines × {n_orig_cols} Species)"
 
             n_rows, n_cols = mat.shape
             v_finite = mat[np.isfinite(mat)]
@@ -805,6 +815,10 @@ class ChartEngine:
 
             im = ax.imshow(mat, aspect="auto", cmap=cmap, norm=norm)
 
+            # Avoid squashing/stretching very sparse matrices into wide ribbons
+            if n_rows <= 6 and n_cols <= 6 and hasattr(ax, "set_box_aspect"):
+                ax.set_box_aspect(min(0.75, max(0.35, (n_rows / max(n_cols, 1)) * 0.5)))
+
             # Colorbar
             cbar = fig.colorbar(im, ax=ax, fraction=0.046, pad=0.04)
             cbar.set_label("Validation Coefficient (VC)", color=get_chart_text2(), fontsize=10)
@@ -822,6 +836,8 @@ class ChartEngine:
                 cell_font_size = 7.5
             elif n_rows > 12:
                 cell_font_size = 8.5
+            elif n_rows <= 6 and n_cols <= 6:
+                cell_font_size = 10.5
             else:
                 cell_font_size = 9.0
 
@@ -838,13 +854,16 @@ class ChartEngine:
                         continue
 
                     label = f"{val:.2f}"
-                    text_colour = "#FFFFFF" if val >= 0.5 else C_BG_DEEP
+                    # Choose text colour from the actual cell background luminance
+                    rgba = cmap(norm(float(val)))
+                    luma = 0.299 * rgba[0] + 0.587 * rgba[1] + 0.114 * rgba[2]
+                    text_colour = "#FFFFFF" if luma < 0.52 else C_BG_DEEP
                     ax.text(
                         j, i, label,
                         ha="center", va="center",
                         color=text_colour,
                         fontsize=cell_font_size,
-                        fontweight="bold" if val >= 0.5 else "normal",
+                        fontweight="bold" if abs(val) >= 0.5 else "normal",
                     )
 
             # Axis labels
@@ -985,32 +1004,67 @@ class ChartEngine:
                 ChartEngine.apply_dark_style(fig, ax)
                 return
 
-            counts = [stage_counts.get(k, 0) for k in STAGE_KEYS]
+            import matplotlib.patches as mpatches
+            import matplotlib.colors as mcolors
+
+            has_uprsa = "stage_uprsa_accepted" in stage_counts or "stage_uprsa" in stage_counts
+            if has_uprsa:
+                uprsa_val = stage_counts.get("stage_uprsa_accepted", stage_counts.get("stage_uprsa", 0))
+                counts = [
+                    stage_counts.get("stage1_detected", 0),
+                    stage_counts.get("stage2_nist_matched", 0),
+                    stage_counts.get("stage3_ranked", 0),
+                    uprsa_val,
+                    stage_counts.get("stage4_validated", 0),
+                    stage_counts.get("stage5_confirmed", 0),
+                ]
+                STAGE_TITLES = [
+                    "Detected Peaks",
+                    "NIST Matched",
+                    "Element Ranked",
+                    "UPRSA Accepted  (PQI \u2265 0.60)",
+                    "Validated  (VC \u2265 0.50)",
+                    "Confirmed  (VC \u2265 0.70)",
+                ]
+                STAGE_STEPS = ["Step 2", "Step 3", "Step 4", "UPRSA", "Step 5", "Step 5"]
+                STAGE_DESC = [
+                    "All spectral peaks found by the detector",
+                    "Peaks matched against NIST atomic line database",
+                    "Element assigned & competition-ranked",
+                    "High-quality unassigned peaks recovered",
+                    "Line validated vs. reference (moderate confidence)",
+                    "High-confidence confirmed emission lines",
+                ]
+            else:
+                counts = [
+                    stage_counts.get("stage1_detected", 0),
+                    stage_counts.get("stage2_nist_matched", 0),
+                    stage_counts.get("stage3_ranked", 0),
+                    stage_counts.get("stage4_validated", 0),
+                    stage_counts.get("stage5_confirmed", 0),
+                ]
+                STAGE_TITLES = [
+                    "Detected Peaks",
+                    "NIST Matched",
+                    "Element Ranked",
+                    "Validated  (VC \u2265 0.50)",
+                    "Confirmed  (VC \u2265 0.70)",
+                ]
+                STAGE_STEPS = ["Step 2", "Step 3", "Step 4", "Step 5", "Step 5"]
+                STAGE_DESC = [
+                    "All spectral peaks found by the detector",
+                    "Peaks matched against NIST atomic line database",
+                    "Element assigned & competition-ranked",
+                    "Line validated vs. reference (moderate confidence)",
+                    "High-confidence confirmed emission lines",
+                ]
+
             if sum(1 for c in counts if c > 0) < 2:
                 ChartEngine._show_placeholder(ax, "Insufficient pipeline data")
                 ChartEngine.apply_dark_style(fig, ax)
                 return
 
-            import matplotlib.patches as mpatches
-            import matplotlib.colors as mcolors
-
-            n = len(STAGE_KEYS)
-
-            STAGE_TITLES = [
-                "Detected Peaks",
-                "NIST Matched",
-                "Element Ranked",
-                "Validated  (VC \u2265 0.50)",
-                "Confirmed  (VC \u2265 0.70)",
-            ]
-            STAGE_STEPS = ["Step 2", "Step 3", "Step 4", "Step 5", "Step 5"]
-            STAGE_DESC = [
-                "All spectral peaks found by the detector",
-                "Peaks matched against NIST atomic line database",
-                "Element assigned & competition-ranked",
-                "Line validated vs. reference (moderate confidence)",
-                "High-confidence confirmed emission lines",
-            ]
+            n = len(counts)
 
             # Blue → teal gradient
             rgb1 = mcolors.to_rgb(C_ACCENT)
@@ -1035,8 +1089,8 @@ class ChartEngine:
             RZ_LEFT   = 0.745  # right zone left edge
             RZ_CX     = 0.865  # right zone centre x
 
-            SLOT_H  = 1.10
-            GAP_H   = 0.80    # taller gap = more space for filter annotation
+            SLOT_H  = 1.02 if n >= 6 else 1.10
+            GAP_H   = 0.70 if n >= 6 else 0.80    # taller gap = more space for filter annotation
             TOTAL_H = n * SLOT_H + (n - 1) * GAP_H
 
             max_count    = max(counts) if any(c > 0 for c in counts) else 1
@@ -1111,14 +1165,14 @@ class ChartEngine:
                         fontsize=14, fontweight="bold", zorder=5)
 
                 # "peaks / lines" unit label
-                unit = "peaks" if i < 3 else "lines"
+                unit = "peaks" if (i < 3 or step_lbl == "UPRSA") else "lines"
                 ax.text(FZ_CX, mid_y - 0.12, unit,
                         ha="center", va="center",
                         color="#FFFFFF", alpha=0.65,
                         fontsize=8, zorder=5)             # was 7
 
                 # ── LEFT ZONE: step badge ─────────────────────────────────
-                # Rounded pill badge: "Step N"
+                # Rounded pill badge: "Step N" or "UPRSA"
                 badge_h = 0.24
                 badge_w = 0.135
                 badge_cx = LZ_X + badge_w / 2
@@ -1165,7 +1219,8 @@ class ChartEngine:
                         ha="center", va="center",
                         color=colour,
                         fontsize=10, fontweight="bold", zorder=5)  # was 9
-                ax.text(RZ_CX, mid_y - 0.13, "retained",
+                sub_label = "recovered" if step_lbl == "UPRSA" else "retained"
+                ax.text(RZ_CX, mid_y - 0.13, sub_label,
                         ha="center", va="center",
                         color=get_chart_text2(),
                         fontsize=8, zorder=5)                      # was 6.5
@@ -1191,7 +1246,32 @@ class ChartEngine:
                     )
 
                     nxt = counts[i + 1]
-                    if count > 0 and nxt < count:
+                    if step_lbl == "Step 4" and STAGE_STEPS[i + 1] == "UPRSA":
+                        # UPRSA unassigned peak recovery annotation
+                        fp_x   = FZ_CX + 0.03
+                        fp_w   = 0.21
+                        fp_h   = 0.32
+                        fp_box = mpatches.FancyBboxPatch(
+                            (fp_x, a_mid - fp_h / 2),
+                            fp_w, fp_h,
+                            boxstyle="round,pad=0.02",
+                            facecolor=get_chart_axes_bg(),
+                            edgecolor=C_ACCENT2,
+                            linewidth=0.9, zorder=5,
+                        )
+                        ax.add_patch(fp_box)
+                        fp_cx = fp_x + fp_w / 2
+                        ax.text(fp_cx, a_mid + 0.07,
+                                f"+{nxt:,} recovered",
+                                ha="center", va="center",
+                                color=C_ACCENT2,
+                                fontsize=8, fontweight="bold", zorder=6)
+                        ax.text(fp_cx, a_mid - 0.10,
+                                "PQI \u2265 0.60",
+                                ha="center", va="center",
+                                color=get_chart_text2(),
+                                fontsize=7.5, zorder=6)
+                    elif count > 0 and nxt < count:
                         dropped = count - nxt
                         pct     = dropped / count * 100.0
                         # Amber pill to the right of the arrow

@@ -31,6 +31,8 @@ from src.gui.gui_utils import (
     FileSelector, WorkerThread, FileHistory, RecentFilesButton,
     show_error, show_info,
     make_table_toolbar, on_copy_table_clicked, ForegroundDelegate,
+    StepHeaderWithInstructions,
+    CollapsibleSection,
 )
 from src.gui.charts import ChartEngine
 from src.gui.export_engine import export_step5_csv, export_step5_png, generate_pdf_report
@@ -113,15 +115,8 @@ class Step5Widget(QWidget):
         layout.setContentsMargins(8, 8, 8, 8)
         layout.setSpacing(6)
 
-        title = QLabel("Step 5: Validation with Reference Spectra")
-        tf = QFont(); tf.setBold(True); tf.setPointSize(12)
-        title.setFont(tf)
-        title.setStyleSheet(step_title_font(13))
-        title.setWordWrap(True)
-        layout.addWidget(title)
-        self._title_label = title
-
-        instructions = QLabel(
+        self._header = StepHeaderWithInstructions(
+            "Step 5: Validation with Reference Spectra",
             "📋 Instructions:\n"
             "1. 'Processed Spectrum': load the baseline-corrected CSV from Step 1.\n"
             "2. 'Reference Spectrum': load a pure-element reference CSV.\n"
@@ -133,12 +128,11 @@ class Step5Widget(QWidget):
             "   • Min Points: minimum data points required per region.\n"
             "   • VC Threshold: coefficient ≥ this value is rated 'Good'.\n"
             "5. Click 'Validate Spectrum' to compute Pearson correlation at each line.\n"
-            "6. Use export buttons to save results as CSV, PNG, or PDF."
+            "6. Use export buttons to save results as CSV, PNG, or PDF.",
         )
-        instructions.setWordWrap(True)
-        instructions.setStyleSheet(instruction_banner_style())
-        layout.addWidget(instructions)
-        self._instructions_label = instructions
+        layout.addWidget(self._header)
+        self._title_label = self._header.title_label
+        self._instructions_label = self._header.instructions_label
 
         self.summary_banner = QLabel("Run validation to see summary")
         self.summary_banner.setStyleSheet(summary_banner_style())
@@ -235,8 +229,9 @@ class Step5Widget(QWidget):
         # (picks up any files that were already checked in the folder list)
         self._update_ref_sel_summary()
 
-        params_group = QGroupBox("Parameters")
+        self._params_section = CollapsibleSection("Parameters / Advanced Settings")
         pl = QHBoxLayout()
+        pl.setContentsMargins(0, 0, 0, 0)
 
         wl = QVBoxLayout()
         wl.addWidget(QLabel("Window (nm):"))
@@ -266,8 +261,8 @@ class Step5Widget(QWidget):
         thl.addWidget(self.threshold_spinbox)
         pl.addLayout(thl)
 
-        params_group.setLayout(pl)
-        layout.addWidget(params_group)
+        self._params_section.setContentLayout(pl)
+        layout.addWidget(self._params_section)
 
         lines_group = QGroupBox("Target Wavelengths (nm)")
         ll = QVBoxLayout()
@@ -634,8 +629,8 @@ class Step5Widget(QWidget):
             fig.patch.set_facecolor(chart_bg)
             canvas.setStyleSheet(f"background-color: {chart_bg};")
 
-        self._title_label.setStyleSheet(step_title_font(13))
-        self._instructions_label.setStyleSheet(instruction_banner_style())
+        self._header.apply_theme()
+        self._params_section.apply_theme()
         self.summary_banner.setStyleSheet(summary_banner_style())
         style_toolbar(self.vc_toolbar)
         style_toolbar(self.overlay_toolbar)

@@ -45,6 +45,8 @@ from src.gui.gui_utils import (
     ParameterControl, WorkerThread, FileHistory, RecentFilesButton,
     show_error, show_info,
     make_table_toolbar, on_copy_table_clicked,
+    StepHeaderWithInstructions,
+    CollapsibleSection,
 )
 from src.gui.charts import ChartEngine
 from src.gui.theme import (
@@ -263,15 +265,9 @@ class Step3Widget(QWidget):
         layout.setContentsMargins(8, 8, 8, 8)
         layout.setSpacing(6)
 
-        # Title
-        title = QLabel("Step 3: NIST Element Identification")
-        title.setStyleSheet(step_title_font(13))
-        title.setFont(QFont("Arial", 12, QFont.Weight.Bold))
-        layout.addWidget(title)
-        self._title_label = title
-
-        # Instructions
-        instructions = QLabel(
+        # Title & Collapsible Instructions
+        self._header = StepHeaderWithInstructions(
+            "Step 3: NIST Element Identification",
             "📋 Instructions:\n"
             "1. Add one or more detected peaks CSVs from Step 2.\n"
             "   Peaks from all files are merged before matching.\n"
@@ -281,12 +277,11 @@ class Step3Widget(QWidget):
             "3. Optionally add custom CSV/XLSX files.\n"
             "4. Set Tolerance and Min Score.\n"
             "5. Click 'Match Peaks'.\n"
-            "6. Matches are automatically forwarded to Step 4 in-memory (exporting CSV is optional)."
+            "6. Matches are automatically forwarded to Step 4 in-memory (exporting CSV is optional).",
         )
-        instructions.setWordWrap(True)
-        instructions.setStyleSheet(instruction_banner_style())
-        layout.addWidget(instructions)
-        self._instructions_label = instructions
+        layout.addWidget(self._header)
+        self._title_label = self._header.title_label
+        self._instructions_label = self._header.instructions_label
 
         # Detected peaks files (multi)
         peaks_group = QGroupBox("Detected Peaks Files")
@@ -338,10 +333,10 @@ class Step3Widget(QWidget):
         # Custom database group (collapsible)
         layout.addWidget(self._create_custom_group())
 
-        # Parameters
-        params_group = QGroupBox("Parameters")
+        # Parameters (collapsible)
+        self._params_section = CollapsibleSection("Parameters / Advanced Settings")
         pl = QVBoxLayout()
-        pl.setContentsMargins(6, 6, 6, 6)
+        pl.setContentsMargins(0, 0, 0, 0)
         self.tolerance_control = ParameterControl(
             "Tolerance (nm)", 0.01, 1.0, STEP3_PARAMS["TOLERANCE"],
             step=0.01, decimals=3)
@@ -350,8 +345,8 @@ class Step3Widget(QWidget):
             "Min Score", 0, 1e10, STEP3_PARAMS["MIN_SCORE_THRESHOLD"],
             step=1e6, decimals=0)
         pl.addWidget(self.threshold_control)
-        params_group.setLayout(pl)
-        layout.addWidget(params_group)
+        self._params_section.setContentLayout(pl)
+        layout.addWidget(self._params_section)
 
         # ── Selected Elements summary ─────────────────────────────────────
         self._sel_group = QGroupBox("Selected Elements")
@@ -957,8 +952,8 @@ class Step3Widget(QWidget):
             self._update_charts()
         else:
             self._show_placeholders()
-        self._title_label.setStyleSheet(step_title_font(13))
-        self._instructions_label.setStyleSheet(instruction_banner_style())
+        self._header.apply_theme()
+        self._params_section.apply_theme()
         style_toolbar(self.freq_toolbar)
         style_toolbar(self.score_toolbar)
 

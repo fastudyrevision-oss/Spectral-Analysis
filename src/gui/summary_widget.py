@@ -162,13 +162,15 @@ class SummaryWidget(QWidget):
         References to the live step widgets — data is read from them on refresh.
     """
 
-    def __init__(self, step1, step2, step3, step4, step5):
+    def __init__(self, step1, step2, step3, step4, step5, uprsa=None, step6=None):
         super().__init__()
         self._s1 = step1
         self._s2 = step2
         self._s3 = step3
         self._s4 = step4
         self._s5 = step5
+        self._uprsa = uprsa
+        self._s6 = step6
 
         self._cleared = False  # True after Clear; suppresses auto-refresh on tab-switch
 
@@ -177,8 +179,18 @@ class SummaryWidget(QWidget):
         self._card_elements: QLabel | None = None
         self._card_primary: QLabel | None = None
         self._card_mean_vc: QLabel | None = None
+        self._card_uprsa: QLabel | None = None
+        self._card_confirmed_lines: QLabel | None = None
+        self._card_f1: QLabel | None = None
+        self._card_sbr: QLabel | None = None
 
-        # ── chart canvases ────────────────────────────────────────────────
+        # ── executive chart canvases ──────────────────────────────────────
+        self._funnel_fig,  self._funnel_canvas  = _mini_canvas((5.5, 4.4))
+        self._funnel_canvas.setMinimumHeight(320)
+        self._metrics_fig, self._metrics_canvas = _mini_canvas((5.5, 4.4))
+        self._metrics_canvas.setMinimumHeight(320)
+
+        # ── collapsible step 1-5 chart canvases ───────────────────────────
         self._peak_fig,    self._peak_canvas    = _mini_canvas((5, 2.8))
         self._s1_fig,      self._s1_canvas      = _mini_canvas((5, 2.8))
         self._elem_fig,    self._elem_canvas     = _mini_canvas((5, 2.8))
@@ -250,9 +262,8 @@ class SummaryWidget(QWidget):
         content_layout.addLayout(title_row)
 
         subtitle = QLabel(
-            "A consolidated overview of all five analysis steps.  "
-            "Switch to any step tab, run its analysis, then return here — "
-            "click Refresh or navigate back to update."
+            "Executive summary of Final Sample Composition, UPRSA Peak Recovery, "
+            "and Step 6 Model Performance.  Detailed Step 1–5 charts can be expanded below."
         )
         subtitle.setWordWrap(True)
         subtitle.setStyleSheet(_subtitle_style())
@@ -260,20 +271,88 @@ class SummaryWidget(QWidget):
         content_layout.addWidget(subtitle)
 
         # ── Stat cards row ────────────────────────────────────────────────
-        self._section_key_metrics = _section_header("Key Metrics")
+        self._section_key_metrics = _section_header("Executive Key Metrics")
         content_layout.addWidget(self._section_key_metrics)
-        cards_row = QHBoxLayout()
-        cards_row.setSpacing(10)
+        cards_row_1 = QHBoxLayout()
+        cards_row_1.setSpacing(10)
+        self._card_peaks    = self._make_card("Detected Peaks",     "—", C_ACCENT,  cards_row_1)
+        self._card_elements = self._make_card("Ranked Species",     "—", C_ACCENT2, cards_row_1)
+        self._card_primary  = self._make_card("Primary Element",    "—", C_SUCCESS, cards_row_1)
+        self._card_mean_vc  = self._make_card("Mean VC",            "—", C_WARN,    cards_row_1)
+        content_layout.addLayout(cards_row_1)
 
-        self._card_peaks    = self._make_card("Detected Peaks",     "—", C_ACCENT,  cards_row)
-        self._card_elements = self._make_card("Identified Elements", "—", C_ACCENT2, cards_row)
-        self._card_primary  = self._make_card("Primary Element",     "—", C_SUCCESS, cards_row)
-        self._card_mean_vc  = self._make_card("Mean VC",             "—", C_WARN,    cards_row)
-        content_layout.addLayout(cards_row)
+        cards_row_2 = QHBoxLayout()
+        cards_row_2.setSpacing(10)
+        self._card_uprsa           = self._make_card("UPRSA Recovered",           "—", C_ACCENT,  cards_row_2)
+        self._card_confirmed_lines = self._make_card("Confirmed Lines (VC≥0.70)", "—", C_SUCCESS, cards_row_2)
+        self._card_f1              = self._make_card("Model F1-Score",            "—", C_ACCENT2, cards_row_2)
+        self._card_sbr             = self._make_card("SBR Improvement",           "—", C_WARN,    cards_row_2)
+        content_layout.addLayout(cards_row_2)
+
+        # ── Final Composition section ─────────────────────────────────────
+        self._section_composition = _section_header("Final Sample Composition")
+        content_layout.addWidget(self._section_composition)
+        self._composition_table = self._make_small_table(
+            ["Element", "Confidence Tier", "Matched Lines", "Mean VC", "Avg Δλ (nm)", "Best Lines (nm)"],
+            220,
+        )
+        self._composition_table.setItemDelegateForColumn(1, ForegroundDelegate(self._composition_table))
+        content_layout.addWidget(self._wrap_table(self._composition_table, "Identified & Ranked Elements"))
+
+        # ── UPRSA Peak Recovery section ───────────────────────────────────
+        self._section_uprsa = _section_header("UPRSA Peak Recovery")
+        content_layout.addWidget(self._section_uprsa)
+        self._uprsa_stats_lbl = QLabel("No UPRSA recovery data available yet.")
+        self._uprsa_stats_lbl.setWordWrap(True)
+        self._uprsa_stats_lbl.setStyleSheet(_stats_label_style())
+        content_layout.addWidget(self._uprsa_stats_lbl)
+        self._uprsa_table = self._make_small_table(
+            ["Wavelength (nm)", "Intensity", "Local SNR", "PQI", "Status"],
+            180,
+        )
+        content_layout.addWidget(self._wrap_table(self._uprsa_table, "Top Recovered Unassigned Peaks (PQI ≥ Threshold)"))
+
+        # ── Step 6 Model Performance section ──────────────────────────────
+        self._section_s6 = _section_header("Step 6: Model Performance & Pipeline Funnel")
+        content_layout.addWidget(self._section_s6)
+        self._step6_stats_lbl = QLabel("Run Step 6 (Model Performance) to populate classification metrics.")
+        self._step6_stats_lbl.setWordWrap(True)
+        self._step6_stats_lbl.setStyleSheet(_stats_label_style())
+        content_layout.addWidget(self._step6_stats_lbl)
+        s6_row = QHBoxLayout()
+        s6_row.setSpacing(10)
+        s6_row.addWidget(self._wrap_canvas(self._funnel_canvas, "Multi-Stage Pipeline Funnel (incl. UPRSA)"))
+        s6_row.addWidget(self._wrap_canvas(self._metrics_canvas, "Model Performance Metrics"))
+        content_layout.addLayout(s6_row)
+
+        # ── Conclusions ───────────────────────────────────────────────────
+        self._section_conclusions = _section_header("Executive Conclusions")
+        content_layout.addWidget(self._section_conclusions)
+        self._conclusions_lbl = QLabel(
+            "Run the analysis steps, then navigate back to this tab "
+            "to see an automated executive summary of key findings."
+        )
+        self._conclusions_lbl.setWordWrap(True)
+        self._conclusions_lbl.setStyleSheet(_conclusions_label_style())
+        content_layout.addWidget(self._conclusions_lbl)
+
+        # ── Collapsible Detailed Step 1–5 Snapshots ───────────────────────
+        self._details_toggle_btn = QPushButton("▶  Show Detailed Step 1–5 Snapshots")
+        self._details_toggle_btn.setCheckable(True)
+        self._details_toggle_btn.setChecked(False)
+        self._details_toggle_btn.setStyleSheet(secondary_button_style())
+        self._details_toggle_btn.clicked.connect(self._on_toggle_details)
+        content_layout.addWidget(self._details_toggle_btn)
+
+        self._details_container = QWidget()
+        details_layout = QVBoxLayout(self._details_container)
+        details_layout.setContentsMargins(0, 4, 0, 0)
+        details_layout.setSpacing(12)
+        self._details_container.setVisible(False)
 
         # ── Step 1 section ────────────────────────────────────────────────
         self._section_s1 = _section_header("① Baseline Correction")
-        content_layout.addWidget(self._section_s1)
+        details_layout.addWidget(self._section_s1)
         s1_row = QHBoxLayout()
         s1_row.setSpacing(10)
         s1_row.addWidget(self._wrap_canvas(self._s1_canvas, "Corrected Spectrum Preview"))
@@ -281,11 +360,11 @@ class SummaryWidget(QWidget):
         self._s1_stats_lbl.setWordWrap(True)
         self._s1_stats_lbl.setStyleSheet(_stats_label_style())
         s1_row.addWidget(self._s1_stats_lbl)
-        content_layout.addLayout(s1_row)
+        details_layout.addLayout(s1_row)
 
         # ── Step 2 section ────────────────────────────────────────────────
         self._section_s2 = _section_header("② Peak Detection")
-        content_layout.addWidget(self._section_s2)
+        details_layout.addWidget(self._section_s2)
         s2_row = QHBoxLayout()
         s2_row.setSpacing(10)
         s2_row.addWidget(self._wrap_canvas(self._peak_canvas, "Peak Intensity Distribution"))
@@ -295,20 +374,20 @@ class SummaryWidget(QWidget):
             ["Wavelength (nm)", "Intensity"], 200
         )
         s2_row.addWidget(self._wrap_table(self._peaks_table, "Top Detected Peaks"))
-        content_layout.addLayout(s2_row)
+        details_layout.addLayout(s2_row)
 
         # ── Step 3 section ────────────────────────────────────────────────
         self._section_s3 = _section_header("③ Element Identification")
-        content_layout.addWidget(self._section_s3)
+        details_layout.addWidget(self._section_s3)
         s3_row = QHBoxLayout()
         s3_row.setSpacing(10)
         s3_row.addWidget(self._wrap_canvas(self._elem_canvas, "Element Frequency"))
         s3_row.addWidget(self._wrap_canvas(self._score_canvas, "Match Scores"))
-        content_layout.addLayout(s3_row)
+        details_layout.addLayout(s3_row)
 
         # ── Step 4 section ────────────────────────────────────────────────
         self._section_s4 = _section_header("④ Elemental Preferences")
-        content_layout.addWidget(self._section_s4)
+        details_layout.addWidget(self._section_s4)
         s4_row = QHBoxLayout()
         s4_row.setSpacing(10)
         s4_row.addWidget(self._wrap_canvas(self._rank_canvas, "Element Ranking"))
@@ -318,32 +397,20 @@ class SummaryWidget(QWidget):
             ["Element", "Wins", "Total Score"], 200
         )
         s4_row.addWidget(self._wrap_table(self._rank_table, "Top Elements"))
-        content_layout.addLayout(s4_row)
+        details_layout.addLayout(s4_row)
 
         # ── Step 5 section ────────────────────────────────────────────────
         self._section_s5 = _section_header("⑤ Validation with Reference Spectra")
-        content_layout.addWidget(self._section_s5)
-        content_layout.addWidget(self._wrap_canvas(self._vc_canvas, "Validation Coefficient Distribution"))
+        details_layout.addWidget(self._section_s5)
+        details_layout.addWidget(self._wrap_canvas(self._vc_canvas, "Validation Coefficient Distribution"))
 
         self._vc_table = self._make_small_table(
             ["Wavelength (nm)", "VC", "Quality"], 180
         )
-        # Quality column (index 2) uses per-item foreground colours that the
-        # global stylesheet would otherwise override — the delegate ensures
-        # the tier colour is always painted correctly.
         self._vc_table.setItemDelegateForColumn(2, ForegroundDelegate(self._vc_table))
-        content_layout.addWidget(self._wrap_table(self._vc_table, "Validation Results"))
+        details_layout.addWidget(self._wrap_table(self._vc_table, "Validation Results"))
 
-        # ── Conclusions ───────────────────────────────────────────────────
-        self._section_conclusions = _section_header("Conclusions")
-        content_layout.addWidget(self._section_conclusions)
-        self._conclusions_lbl = QLabel(
-            "Run all five analysis steps, then navigate back to this tab "
-            "to see an automated summary of key findings."
-        )
-        self._conclusions_lbl.setWordWrap(True)
-        self._conclusions_lbl.setStyleSheet(_conclusions_label_style())
-        content_layout.addWidget(self._conclusions_lbl)
+        content_layout.addWidget(self._details_container)
         content_layout.addStretch()
 
         scroll.setWidget(content)
@@ -445,6 +512,14 @@ class SummaryWidget(QWidget):
         hdr.setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         return t
 
+    def _on_toggle_details(self, checked: bool) -> None:
+        """Show or hide the collapsible Step 1–5 detailed chart snapshots."""
+        self._details_container.setVisible(checked)
+        self._details_toggle_btn.setText(
+            "▼  Hide Detailed Step 1–5 Snapshots" if checked
+            else "▶  Show Detailed Step 1–5 Snapshots"
+        )
+
     # ──────────────────────────────────────────────────────────────────────
     # Theme
     # ──────────────────────────────────────────────────────────────────────
@@ -454,7 +529,9 @@ class SummaryWidget(QWidget):
         chart_bg = get_chart_bg()
 
         # Section headers
-        for lbl in [self._section_key_metrics, self._section_s1, self._section_s2,
+        for lbl in [self._section_key_metrics, self._section_composition,
+                    self._section_uprsa, self._section_s6,
+                    self._section_s1, self._section_s2,
                     self._section_s3, self._section_s4, self._section_s5,
                     self._section_conclusions]:
             lbl.setStyleSheet(_section_header_style())
@@ -463,6 +540,8 @@ class SummaryWidget(QWidget):
         self._title_lbl.setStyleSheet(step_title_font(14))
         self._subtitle_lbl.setStyleSheet(_subtitle_style())
         self._s1_stats_lbl.setStyleSheet(_stats_label_style())
+        self._uprsa_stats_lbl.setStyleSheet(_stats_label_style())
+        self._step6_stats_lbl.setStyleSheet(_stats_label_style())
         self._conclusions_lbl.setStyleSheet(_conclusions_label_style())
 
         # Action buttons
@@ -472,6 +551,7 @@ class SummaryWidget(QWidget):
         self._export_png_btn.setStyleSheet(secondary_button_style())
         self._export_csv_btn.setStyleSheet(secondary_button_style())
         self._export_pdf_btn.setStyleSheet(secondary_button_style())
+        self._details_toggle_btn.setStyleSheet(secondary_button_style())
 
         # Stat cards
         if hasattr(self, '_card_frames'):
@@ -484,6 +564,8 @@ class SummaryWidget(QWidget):
         # axis labels, titles and tick colors pick up the new theme.
         chart_bg = get_chart_bg()
         for fig, canvas in [
+            (self._funnel_fig,  self._funnel_canvas),
+            (self._metrics_fig, self._metrics_canvas),
             (self._s1_fig,      self._s1_canvas),
             (self._peak_fig,    self._peak_canvas),
             (self._elem_fig,    self._elem_canvas),
@@ -504,6 +586,8 @@ class SummaryWidget(QWidget):
 
     def _show_all_placeholders(self):
         for fig, canvas in [
+            (self._funnel_fig,  self._funnel_canvas),
+            (self._metrics_fig, self._metrics_canvas),
             (self._s1_fig,      self._s1_canvas),
             (self._peak_fig,    self._peak_canvas),
             (self._elem_fig,    self._elem_canvas),
@@ -530,6 +614,9 @@ class SummaryWidget(QWidget):
         self._refresh_step3()
         self._refresh_step4()
         self._refresh_step5()
+        self._refresh_uprsa()
+        self._refresh_step6()
+        self._refresh_composition()
         self._refresh_conclusions()
 
     def refresh_if_not_cleared(self) -> None:
@@ -544,19 +631,28 @@ class SummaryWidget(QWidget):
 
         # Reset stat cards
         for lbl, default in [
-            (self._card_peaks,    "—"),
-            (self._card_elements, "—"),
-            (self._card_primary,  "—"),
-            (self._card_mean_vc,  "—"),
+            (self._card_peaks,           "—"),
+            (self._card_elements,        "—"),
+            (self._card_primary,         "—"),
+            (self._card_mean_vc,         "—"),
+            (self._card_uprsa,           "—"),
+            (self._card_confirmed_lines, "—"),
+            (self._card_f1,              "—"),
+            (self._card_sbr,             "—"),
         ]:
             if lbl is not None:
                 lbl.setText(default)
 
-        # Reset Step 1 stats label
+        # Reset stats labels
         self._s1_stats_lbl.setText("No baseline correction data available.")
+        self._uprsa_stats_lbl.setText("No UPRSA recovery data available yet.")
+        self._step6_stats_lbl.setText("Run Step 6 (Model Performance) to populate classification metrics.")
 
         # Clear tables
-        for table in (self._peaks_table, self._rank_table, self._vc_table):
+        for table in (
+            self._composition_table, self._uprsa_table,
+            self._peaks_table, self._rank_table, self._vc_table,
+        ):
             table.setSortingEnabled(False)
             table.setRowCount(0)
             table.setSortingEnabled(True)
@@ -564,8 +660,8 @@ class SummaryWidget(QWidget):
 
         # Reset conclusions
         self._conclusions_lbl.setText(
-            "Run all five analysis steps, then navigate back to this tab "
-            "to see an automated summary of key findings."
+            "Run the analysis steps, then navigate back to this tab "
+            "to see an automated executive summary of key findings."
         )
 
         logger.debug("Analysis Summary cleared")
@@ -644,6 +740,19 @@ class SummaryWidget(QWidget):
 
     # ── Step 3 ────────────────────────────────────────────────────────────
 
+    @staticmethod
+    def _valid_identified_elements(matches) -> set[str]:
+        """Return unique non-empty, non-NaN element names from Step 3 matches."""
+        result: set[str] = set()
+        for m in (matches or []):
+            elem = getattr(m, 'element', None)
+            if elem is None or (isinstance(elem, float) and elem != elem):
+                continue
+            s = str(elem).strip()
+            if s and s.lower() not in ('nan', 'none', '—'):
+                result.add(s)
+        return result
+
     def _refresh_step3(self):
         matches = getattr(self._s3, 'matches', None)
 
@@ -669,7 +778,7 @@ class SummaryWidget(QWidget):
 
         # Stat card
         if matches:
-            identified = {m.element for m in matches if getattr(m, 'element', None)}
+            identified = self._valid_identified_elements(matches)
             self._card_elements.setText(str(len(identified)))
         else:
             self._card_elements.setText("—")
@@ -769,6 +878,183 @@ class SummaryWidget(QWidget):
             self._reset_table_toolbar(self._vc_table)
             self._card_mean_vc.setText("—")
 
+    # ── Executive: UPRSA Peak Recovery ────────────────────────────────────
+
+    def _refresh_uprsa(self):
+        ures = getattr(self._uprsa, 'uprsa_result', None) if self._uprsa else None
+        self._uprsa_table.setSortingEnabled(False)
+        if ures is not None:
+            acc = getattr(ures, 'accepted_count', 0)
+            unass = getattr(ures, 'unassigned_count', 0)
+            rej = getattr(ures, 'rejected_count', 0)
+            det = getattr(ures, 'detected_count', 0)
+            conf = getattr(ures, 'confirmed_count', 0)
+            pct = getattr(ures, 'accepted_percentage', 0.0)
+            self._card_uprsa.setText(f"{acc} / {unass}")
+            self._uprsa_stats_lbl.setText(
+                f"Detected Peaks: {det}   |   Confirmed (Step 4): {conf}   |   "
+                f"Unassigned Evaluated: {unass}   |   "
+                f"Accepted (PQI ≥ threshold): {acc} ({pct:.1f}%)   |   "
+                f"Rejected: {rej}"
+            )
+            df_acc = getattr(ures, 'df_accepted', None)
+            if df_acc is not None and not df_acc.empty:
+                top_acc = df_acc.head(15)
+                self._uprsa_table.setRowCount(len(top_acc))
+                for i, (_, row) in enumerate(top_acc.iterrows()):
+                    wl = row.get('Wavelength_nm', row.get('Wavelength', 0.0))
+                    inten = row.get('Intensity', 0.0)
+                    snr = row.get('Local_SNR', row.get('SNR', 0.0))
+                    pqi = row.get('PQI', 0.0)
+                    status = row.get('Classification', row.get('Status', 'ACCEPTED'))
+                    self._uprsa_table.setItem(i, 0, QTableWidgetItem(f"{float(wl):.2f}"))
+                    self._uprsa_table.setItem(i, 1, QTableWidgetItem(f"{float(inten):.3g}"))
+                    self._uprsa_table.setItem(i, 2, QTableWidgetItem(f"{float(snr):.2f}"))
+                    self._uprsa_table.setItem(i, 3, QTableWidgetItem(f"{float(pqi):.3f}"))
+                    self._uprsa_table.setItem(i, 4, QTableWidgetItem(str(status)))
+                self._update_table_toolbar(self._uprsa_table)
+            else:
+                self._uprsa_table.setRowCount(0)
+                self._reset_table_toolbar(self._uprsa_table)
+        else:
+            self._card_uprsa.setText("—")
+            self._uprsa_stats_lbl.setText(
+                "No UPRSA recovery data available yet. Run UPRSA: Peak Recovery to inspect unassigned peaks."
+            )
+            self._uprsa_table.setRowCount(0)
+            self._reset_table_toolbar(self._uprsa_table)
+        self._uprsa_table.setSortingEnabled(True)
+
+    # ── Executive: Step 6 Model Performance ───────────────────────────────
+
+    def _refresh_step6(self):
+        pres = getattr(self._s6, 'performance_results', None) if self._s6 else None
+
+        # Funnel chart
+        self._funnel_fig.clear()
+        ax_f = self._funnel_fig.add_subplot(111)
+        if pres and pres.get('pipeline_stages'):
+            ps = pres['pipeline_stages']
+            stage_counts = {
+                "stage1_detected":      ps.get("stage1_detected", 0),
+                "stage2_nist_matched":  ps.get("stage2_nist_matched", 0),
+                "stage3_ranked":        ps.get("stage3_ranked", 0),
+                "stage_uprsa_accepted": ps.get("stage_uprsa_accepted", 0),
+                "stage4_validated":     ps.get("stage4_validated", 0),
+                "stage5_confirmed":     ps.get("stage5_confirmed", 0),
+            }
+            ChartEngine.render_pipeline_funnel(ax_f, stage_counts)
+            self._card_confirmed_lines.setText(str(ps.get("stage5_confirmed", 0)))
+        else:
+            ChartEngine._show_placeholder(ax_f, "No data — run Step 6 first")
+            ChartEngine.apply_dark_style(self._funnel_fig, ax_f)
+            self._card_confirmed_lines.setText("—")
+        self._funnel_canvas.draw()
+
+        # Performance metrics bar chart
+        self._metrics_fig.clear()
+        ax_m = self._metrics_fig.add_subplot(111)
+        if pres and not pres.get("missing_steps"):
+            ax_m2 = ax_m.twinx()
+            metrics_dict = {
+                "accuracy":        pres.get("accuracy"),
+                "precision":       pres.get("precision"),
+                "recall":          pres.get("recall"),
+                "f1_score":        pres.get("f1_score"),
+                "sbr_improvement": pres.get("sbr_improvement"),
+            }
+            ChartEngine.render_performance_metrics(ax_m, metrics_dict, ax_m2)
+
+            acc = pres.get("accuracy")
+            prec = pres.get("precision")
+            rec = pres.get("recall")
+            f1 = pres.get("f1_score")
+            sbr = pres.get("sbr_improvement")
+            ps = pres.get("pipeline_stages") or {}
+            el_conf = ps.get("elements_confirmed", 0)
+            el_rank = ps.get("elements_ranked", 0)
+
+            self._card_f1.setText(f"{f1 * 100:.1f}%" if f1 is not None else "—")
+            if sbr is not None:
+                sbr_str = "∞" if sbr == float("inf") else f"{sbr:.2f}×"
+            else:
+                sbr_str = "—"
+            self._card_sbr.setText(sbr_str)
+
+            acc_s  = f"{acc * 100:.1f}%"  if acc  is not None else "N/A"
+            prec_s = f"{prec * 100:.1f}%" if prec is not None else "N/A"
+            rec_s  = f"{rec * 100:.1f}%"  if rec  is not None else "N/A"
+            f1_s   = f"{f1 * 100:.1f}%"   if f1   is not None else "N/A"
+            self._step6_stats_lbl.setText(
+                f"Accuracy: {acc_s} ({el_conf}/{el_rank} elements confirmed)   |   "
+                f"Precision: {prec_s}   |   Recall: {rec_s}   |   "
+                f"F1-Score: {f1_s}   |   SBR Improvement: {sbr_str}"
+            )
+        else:
+            ChartEngine._show_placeholder(ax_m, "No data — run Step 6 first")
+            ChartEngine.apply_dark_style(self._metrics_fig, ax_m)
+            self._card_f1.setText("—")
+            self._card_sbr.setText("—")
+            self._step6_stats_lbl.setText(
+                "Run Step 6 (Model Performance) to populate classification metrics."
+            )
+        self._metrics_canvas.draw()
+
+    # ── Executive: Final Sample Composition ───────────────────────────────
+
+    def _refresh_composition(self):
+        from PyQt6.QtGui import QColor
+        pres = getattr(self._s6, 'performance_results', None) if self._s6 else None
+        elem_rows = (pres or {}).get("element_rows") or []
+
+        self._composition_table.setSortingEnabled(False)
+        if elem_rows:
+            self._composition_table.setRowCount(len(elem_rows))
+            tier_colours = {
+                "High":   "#3DDC97",
+                "Medium": "#F4B942",
+                "Low":    "#FF6B6B",
+            }
+            for i, row in enumerate(elem_rows):
+                el = str(row.get("element", "—"))
+                tier = str(row.get("confidence_tier", "—"))
+                lines = str(row.get("matched_lines", 0))
+                mvc = row.get("mean_vc")
+                mvc_s = f"{float(mvc):.4f}" if mvc is not None else "—"
+                delta = row.get("avg_delta")
+                delta_s = f"{float(delta):.4f}" if delta is not None else "—"
+                best = row.get("best_lines") or []
+                best_s = ", ".join(f"{float(w):.2f}" for w in best[:5]) if best else "—"
+
+                self._composition_table.setItem(i, 0, QTableWidgetItem(el))
+                tier_item = QTableWidgetItem(tier)
+                tier_item.setForeground(QColor(tier_colours.get(tier, "#AEB7C4")))
+                self._composition_table.setItem(i, 1, tier_item)
+                self._composition_table.setItem(i, 2, QTableWidgetItem(lines))
+                self._composition_table.setItem(i, 3, QTableWidgetItem(mvc_s))
+                self._composition_table.setItem(i, 4, QTableWidgetItem(delta_s))
+                self._composition_table.setItem(i, 5, QTableWidgetItem(best_s))
+            self._update_table_toolbar(self._composition_table)
+        else:
+            # Fallback to Step 4 ranking if Step 6 hasn't run yet
+            results4 = getattr(self._s4, 'analysis_results', None)
+            rdf = results4.get('ranking') if isinstance(results4, dict) else None
+            if rdf is not None and not rdf.empty:
+                rdf_sorted = rdf.sort_values(by=['Wins', 'Total_Score'], ascending=[False, False])
+                self._composition_table.setRowCount(len(rdf_sorted))
+                for i, (_, r) in enumerate(rdf_sorted.iterrows()):
+                    self._composition_table.setItem(i, 0, QTableWidgetItem(str(r.get('Element', '—'))))
+                    self._composition_table.setItem(i, 1, QTableWidgetItem("Pending Step 6"))
+                    self._composition_table.setItem(i, 2, QTableWidgetItem(str(int(r.get('Wins', 0)))))
+                    self._composition_table.setItem(i, 3, QTableWidgetItem("—"))
+                    self._composition_table.setItem(i, 4, QTableWidgetItem("—"))
+                    self._composition_table.setItem(i, 5, QTableWidgetItem("—"))
+                self._update_table_toolbar(self._composition_table)
+            else:
+                self._composition_table.setRowCount(0)
+                self._reset_table_toolbar(self._composition_table)
+        self._composition_table.setSortingEnabled(True)
+
     # ── Conclusions ───────────────────────────────────────────────────────
 
     # ── Exports ───────────────────────────────────────────────────────────
@@ -789,6 +1075,8 @@ class SummaryWidget(QWidget):
 
         ts = datetime.now().strftime("%Y%m%d_%H%M%S")
         charts = [
+            (self._funnel_fig,  f"summary_pipeline_funnel_{ts}.png"),
+            (self._metrics_fig, f"summary_performance_metrics_{ts}.png"),
             (self._s1_fig,      f"summary_step1_corrected_{ts}.png"),
             (self._peak_fig,    f"summary_step2_peak_dist_{ts}.png"),
             (self._elem_fig,    f"summary_step3_elem_freq_{ts}.png"),
@@ -839,9 +1127,11 @@ class SummaryWidget(QWidget):
             return pd.DataFrame(rows, columns=headers)
 
         exports = [
-            (self._peaks_table, f"summary_step2_top_peaks_{ts}.csv"),
-            (self._rank_table,  f"summary_step4_top_elements_{ts}.csv"),
-            (self._vc_table,    f"summary_step5_vc_results_{ts}.csv"),
+            (self._composition_table, f"summary_final_composition_{ts}.csv"),
+            (self._uprsa_table,       f"summary_uprsa_recovered_{ts}.csv"),
+            (self._peaks_table,       f"summary_step2_top_peaks_{ts}.csv"),
+            (self._rank_table,        f"summary_step4_top_elements_{ts}.csv"),
+            (self._vc_table,          f"summary_step5_vc_results_{ts}.csv"),
         ]
 
         # Also export full Step 4 ranking and Step 5 results if available
@@ -936,7 +1226,7 @@ class SummaryWidget(QWidget):
                 # Key metrics block on cover
                 peaks_n    = len(getattr(self._s2, 'detected_peaks', None) or [])
                 matches    = getattr(self._s3, 'matches', None) or []
-                identified = {m.element for m in matches if getattr(m, 'element', None)}
+                identified = self._valid_identified_elements(matches)
                 results4   = getattr(self._s4, 'analysis_results', None)
                 primary    = (results4 or {}).get('primary_element', '—')
                 vresults   = getattr(self._s5, 'validation_results', None)
@@ -1049,7 +1339,7 @@ class SummaryWidget(QWidget):
             parts.append(f"• <b>{len(peaks)}</b> spectral peaks detected.")
         matches = getattr(self._s3, 'matches', None)
         if matches:
-            identified = {m.element for m in matches if getattr(m, 'element', None)}
+            identified = self._valid_identified_elements(matches)
             if identified:
                 parts.append(
                     f"• <b>{len(identified)}</b> element(s) identified: "
@@ -1072,11 +1362,33 @@ class SummaryWidget(QWidget):
                     f"over {len(valid)} wavelengths."
                 )
 
+        ures = getattr(self._uprsa, 'uprsa_result', None) if self._uprsa else None
+        if ures is not None:
+            parts.append(
+                f"• UPRSA Peak Recovery: <b>{ures.accepted_count}</b> / {ures.unassigned_count} "
+                f"unassigned peaks accepted ({ures.accepted_percentage:.1f}%)."
+            )
+
+        pres = getattr(self._s6, 'performance_results', None) if self._s6 else None
+        if pres and not pres.get("missing_steps"):
+            ps = pres.get("pipeline_stages") or {}
+            acc = pres.get("accuracy")
+            f1 = pres.get("f1_score")
+            sbr = pres.get("sbr_improvement")
+            acc_s = f"{acc * 100:.1f}%" if acc is not None else "N/A"
+            f1_s = f"{f1 * 100:.1f}%" if f1 is not None else "N/A"
+            sbr_s = "∞" if sbr == float("inf") else (f"{sbr:.2f}×" if sbr is not None else "N/A")
+            parts.append(
+                f"• Model Performance (Step 6): <b>{ps.get('stage5_confirmed', 0)}</b> confirmed lines "
+                f"(VC ≥ 0.70), <b>{ps.get('elements_confirmed', 0)}/{ps.get('elements_ranked', 0)}</b> "
+                f"elements confirmed — Accuracy: <b>{acc_s}</b>, F1: <b>{f1_s}</b>, SBR: <b>{sbr_s}</b>."
+            )
+
         if parts:
             self._conclusions_lbl.setText("<br/>".join(parts))
         else:
             self._conclusions_lbl.setText(
-                "Run all five analysis steps, then navigate back to this tab "
-                "to see an automated summary of key findings."
+                "Run the analysis steps, then navigate back to this tab "
+                "to see an automated executive summary of key findings."
             )
         self._conclusions_lbl.setTextFormat(Qt.TextFormat.RichText)
