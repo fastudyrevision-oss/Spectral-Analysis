@@ -360,11 +360,13 @@ class Step1Widget(QWidget):
     def apply_theme(self) -> None:
         """Update inline styles and chart colours when theme changes."""
         from src.gui import theme as _theme
-        # Refresh inline-styled labels & header
+        # Refresh inline-styled labels, buttons & header
         self._header.apply_theme()
         self._params_section.apply_theme()
+        self.process_button.setStyleSheet(_theme.primary_button_style())
         # Update all 5 chart canvases
         chart_bg = _theme.get_chart_bg()
+        from PyQt6.QtWidgets import QApplication
         for fig, canvas, ax in [
             (self.fig_raw,  self.canvas_raw,  self.ax_raw),
             (self.fig_sg,   self.canvas_sg,   self.ax_sg),
@@ -376,6 +378,7 @@ class Step1Widget(QWidget):
             self._style_ax(fig, ax)
             self._style_legend(ax)
             canvas.draw()
+            QApplication.processEvents()
         # Restyle all navigation toolbars so icons are visible in light theme
         for tb in [self.toolbar_raw, self.toolbar_sg, self.toolbar_corr,
                    self.toolbar_sep, self.toolbar_conv]:

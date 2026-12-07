@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-File Writer & Plot Generator for Spectral Analysis Software
+File Writer & Plot Generator for SALIBS
 
 Writes CSV output with high precision formatting and generates
 publication-quality plots.

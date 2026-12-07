@@ -28,6 +28,7 @@ from src.io.file_reader import CSVReader
 from src.gui.gui_utils import (
     HighDpiToolbar as NavigationToolbar2QT,
     style_toolbar,
+    VCHistogramHoverHelper,
     FileSelector, WorkerThread, FileHistory, RecentFilesButton,
     show_error, show_info,
     make_table_toolbar, on_copy_table_clicked, ForegroundDelegate,
@@ -496,6 +497,7 @@ class Step5Widget(QWidget):
         self.vc_canvas = FigureCanvasQTAgg(self.vc_fig)
         self.vc_canvas.setStyleSheet(f"background-color: {chart_bg};")
         self.vc_toolbar = NavigationToolbar2QT(self.vc_canvas)
+        self._vc_hover = VCHistogramHoverHelper(self.vc_canvas, toolbar=self.vc_toolbar)
 
         hist_container = QWidget()
         hcl = QVBoxLayout(hist_container)
@@ -513,9 +515,9 @@ class Step5Widget(QWidget):
         # ── Filter row ─────────────────────────────────────────────────────
         filter_row = QHBoxLayout()
         filter_row.setSpacing(12)
-        filter_lbl = QLabel("Show:")
-        filter_lbl.setStyleSheet("color: #AEB7C4; font-size: 9pt;")
-        filter_row.addWidget(filter_lbl)
+        self._overlay_filter_lbl = QLabel("Show:")
+        self._overlay_filter_lbl.setStyleSheet("font-size: 9pt;")
+        filter_row.addWidget(self._overlay_filter_lbl)
 
         from src.gui.theme import C_SUCCESS, C_ACCENT, C_WARN, C_ERROR
         tier_defs = [
@@ -549,7 +551,7 @@ class Step5Widget(QWidget):
         page_row.addWidget(self._overlay_prev_btn)
 
         self._overlay_page_label = QLabel("Page — / —")
-        self._overlay_page_label.setStyleSheet("color: #AEB7C4; font-size: 9pt;")
+        self._overlay_page_label.setStyleSheet("font-size: 9pt;")
         self._overlay_page_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         page_row.addWidget(self._overlay_page_label)
 
@@ -560,7 +562,7 @@ class Step5Widget(QWidget):
 
         page_row.addStretch()
         self._overlay_count_label = QLabel("")
-        self._overlay_count_label.setStyleSheet("color: #6B7589; font-size: 8pt;")
+        self._overlay_count_label.setStyleSheet("font-size: 8pt;")
         page_row.addWidget(self._overlay_count_label)
         otl.addLayout(page_row)
 
@@ -607,6 +609,8 @@ class Step5Widget(QWidget):
     # ──────────────────────────────────────────────────────────────────────
 
     def _show_placeholders(self):
+        if hasattr(self, "_vc_hover"):
+            self._vc_hover.hide_popup()
         chart_bg = get_chart_bg()
         for fig, canvas, msg in [
             (self.vc_fig, self.vc_canvas, "No data — run Validation"),
@@ -631,9 +635,25 @@ class Step5Widget(QWidget):
 
         self._header.apply_theme()
         self._params_section.apply_theme()
+        from src.gui.theme import (
+            primary_button_style, progress_bar_style,
+            is_dark, C_TEXT2, C_TEXT_MUTED, L_TEXT2, L_TEXT_MUTED,
+        )
+        self.validate_button.setStyleSheet(primary_button_style())
+        self.progress_bar.setStyleSheet(progress_bar_style())
         self.summary_banner.setStyleSheet(summary_banner_style())
+        text2 = C_TEXT2 if is_dark() else L_TEXT2
+        muted = C_TEXT_MUTED if is_dark() else L_TEXT_MUTED
+        if hasattr(self, "_overlay_filter_lbl"):
+            self._overlay_filter_lbl.setStyleSheet(f"color: {text2}; font-size: 9pt;")
+        if hasattr(self, "_overlay_page_label"):
+            self._overlay_page_label.setStyleSheet(f"color: {text2}; font-size: 9pt;")
+        if hasattr(self, "_overlay_count_label"):
+            self._overlay_count_label.setStyleSheet(f"color: {muted}; font-size: 8pt;")
         style_toolbar(self.vc_toolbar)
         style_toolbar(self.overlay_toolbar)
+        if hasattr(self, "_vc_hover"):
+            self._vc_hover.update_theme()
 
         # Re-populate the results table and redraw charts for the new theme
         if self.validation_results is not None:
@@ -661,28 +681,33 @@ class Step5Widget(QWidget):
 
         if getattr(sys, "frozen", False):
             # ── 1. Registry (installer sets this) ─────────────────────────
-            try:
-                import winreg
-                access_mask = winreg.KEY_READ | getattr(winreg, "KEY_WOW64_64KEY", 0)
-                key = winreg.OpenKey(
-                    winreg.HKEY_LOCAL_MACHINE,
-                    r"Software\JFD Tech\LIBS Spectral Analysis",
-                    0,
-                    access_mask,
-                )
-                path_str, _ = winreg.QueryValueEx(key, "ProcessedDataPath")
-                winreg.CloseKey(key)
-                reg_path = Path(path_str)
-                if reg_path.exists():
-                    return reg_path
-            except Exception:
-                pass  # registry key absent (portable build or first run)
+            for reg_subkey in (
+                r"Software\JFD Tech\SALIBS",
+                r"Software\JFD Tech\LIBS Spectral Analysis",
+            ):
+                try:
+                    import winreg
+                    access_mask = winreg.KEY_READ | getattr(winreg, "KEY_WOW64_64KEY", 0)
+                    key = winreg.OpenKey(
+                        winreg.HKEY_LOCAL_MACHINE,
+                        reg_subkey,
+                        0,
+                        access_mask,
+                    )
+                    path_str, _ = winreg.QueryValueEx(key, "ProcessedDataPath")
+                    winreg.CloseKey(key)
+                    reg_path = Path(path_str)
+                    if reg_path.exists():
+                        return reg_path
+                except Exception:
+                    pass  # registry key absent (portable build or first run)
 
             # ── 2. ProgramData (standard installer layout) ─────────────────
             prog_data = Path(os.environ.get("PROGRAMDATA", r"C:\ProgramData"))
-            installed = prog_data / "LIBS_Analysis" / "Processed Data"
-            if installed.exists():
-                return installed
+            for app_dir in ("SALIBS", "LIBS_Analysis"):
+                installed = prog_data / app_dir / "Processed Data"
+                if installed.exists():
+                    return installed
 
             # ── 3. _internal subfolder (PyInstaller 6.x one-folder layout) ─
             exe_dir = Path(sys.executable).parent

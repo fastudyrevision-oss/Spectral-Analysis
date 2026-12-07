@@ -63,7 +63,7 @@ jobs:
         with:
           path: build
           # Invalidate when spec, source, or dependencies change
-          key: pyinstaller-${{ runner.os }}-${{ hashFiles('LIBS_Analysis.spec', 'requirements.txt', 'src/**/*.py', 'gui_launcher.py') }}
+          key: pyinstaller-${{ runner.os }}-${{ hashFiles('SALIBS.spec', 'requirements.txt', 'src/**/*.py', 'gui_launcher.py') }}
           restore-keys: |
             pyinstaller-${{ runner.os }}-
 
@@ -72,23 +72,23 @@ jobs:
       # We skip --clean when we have a cache hit to keep incremental builds fast.
       - name: Build with PyInstaller (cache miss — full rebuild)
         if: steps.pyi-cache.outputs.cache-hit != 'true'
-        run: pyinstaller LIBS_Analysis.spec --clean
+        run: pyinstaller SALIBS.spec --clean
 
       - name: Build with PyInstaller (cache hit — incremental)
         if: steps.pyi-cache.outputs.cache-hit == 'true'
-        run: pyinstaller LIBS_Analysis.spec
+        run: pyinstaller SALIBS.spec
 
       # ── 6. Verify EXE ──────────────────────────────────────────────────────
       - name: Verify PyInstaller output
         shell: pwsh
         run: |
-          $exe = "dist\LIBS_Analysis\LIBS_Analysis.exe"
+          $exe = "dist\SALIBS\SALIBS.exe"
           if (-not (Test-Path $exe)) {
             Write-Error "PyInstaller did not produce $exe"
             exit 1
           }
           $mb = [math]::Round((Get-Item $exe).Length / 1MB, 1)
-          Write-Host "✅  LIBS_Analysis.exe  ($mb MB)"
+          Write-Host "✅  SALIBS.exe  ($mb MB)"
 
       # ── 7. Install Inno Setup ──────────────────────────────────────────────
       # windows-latest ships with Chocolatey; Inno Setup 6 is ~4 MB.
@@ -115,14 +115,14 @@ jobs:
       - name: Build installer with Inno Setup
         shell: pwsh
         run: |
-          $distDir = "${{ github.workspace }}\dist\LIBS_Analysis"
+          $distDir = "${{ github.workspace }}\dist\SALIBS"
           $outDir  = "${{ github.workspace }}\installer"
           New-Item -ItemType Directory -Force -Path $outDir | Out-Null
 
           iscc `
             "/DDistDir=$distDir" `
             "/DOutputDir=$outDir" `
-            "libs_spectral_analysis_ci.iss"
+            "salibs_ci.iss"
 
           Get-ChildItem $outDir | ForEach-Object {
             $mb = [math]::Round($_.Length / 1MB, 1)
@@ -146,24 +146,24 @@ jobs:
         shell: pwsh
         run: |
           Compress-Archive `
-            -Path "dist\LIBS_Analysis\*" `
-            -DestinationPath "installer\LIBS_Analysis_Portable.zip"
-          $mb = [math]::Round((Get-Item "installer\LIBS_Analysis_Portable.zip").Length / 1MB, 1)
-          Write-Host "✅  LIBS_Analysis_Portable.zip  ($mb MB)"
+            -Path "dist\SALIBS\*" `
+            -DestinationPath "installer\SALIBS_Portable.zip"
+          $mb = [math]::Round((Get-Item "installer\SALIBS_Portable.zip").Length / 1MB, 1)
+          Write-Host "✅  SALIBS_Portable.zip  ($mb MB)"
 
       # ── 11. Upload artifacts ───────────────────────────────────────────────
       - name: Upload installer artifact
         uses: actions/upload-artifact@v4
         with:
-          name: LIBS_Spectral_Analysis_Installer
+          name: SALIBS_Installer
           path: installer/*.exe
           retention-days: 30
 
       - name: Upload portable artifact
         uses: actions/upload-artifact@v4
         with:
-          name: LIBS_Analysis_Portable
-          path: installer/LIBS_Analysis_Portable.zip
+          name: SALIBS_Portable
+          path: installer/SALIBS_Portable.zip
           retention-days: 30
 
       # ── 12. GitHub Release (tags + manual) ────────────────────────────────
@@ -184,7 +184,7 @@ jobs:
           if ("${{ github.ref_type }}" -eq "tag") {
             $ver = "${{ github.ref_name }}" -replace '^v', ''
           } else {
-            $ver = (Select-String -Path "libs_spectral_analysis_ci.iss" `
+            $ver = (Select-String -Path "salibs_ci.iss" `
                       -Pattern '#define MyAppVersion\s+"([^"]+)"'
                     ).Matches[0].Groups[1].Value
           }
@@ -196,19 +196,19 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.ref_type == 'tag' && github.ref_name || format('v{0}', steps.version.outputs.version) }}
-          name: "LIBS Spectral Analysis v${{ steps.version.outputs.version }}"
+          name: "SALIBS v${{ steps.version.outputs.version }}"
           body: |
-            ## LIBS Spectral Analysis v${{ steps.version.outputs.version }}
+            ## SALIBS v${{ steps.version.outputs.version }}
 
             | File | Description |
             |------|-------------|
-            | `LIBS_Spectral_Analysis_Setup_*.exe` | Windows installer — run as Administrator |
-            | `LIBS_Analysis_Portable.zip` | No-install portable build |
+            | `SALIBS_Setup_*.exe` | Windows installer — run as Administrator |
+            | `SALIBS_Portable.zip` | No-install portable build |
 
             **Built from** `${{ github.sha }}`
           files: |
             installer/*.exe
-            installer/LIBS_Analysis_Portable.zip
+            installer/SALIBS_Portable.zip
           draft: false
           prerelease: ${{ contains(github.ref_name, '-') }}
         env:

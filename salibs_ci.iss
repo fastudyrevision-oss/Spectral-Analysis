@@ -1,42 +1,34 @@
 ; ============================================================================
-; LIBS Spectral Analysis Software — Inno Setup Installer Script
+; SALIBS (Spectral Analysis for LIBS) — Inno Setup CI Build Script
 ; ============================================================================
 ;
-; Install layout
-; --------------
-;   {app}  =  C:\Program Files\LIBS Spectral Analysis\
-;             └─ LIBS_Analysis.exe           (launcher)
-;             └─ src\                        (frozen Python bytecode)
-;             └─ _internal\                  (DLLs: scipy, matplotlib, PyQt6)
+; This file is used by GitHub Actions (and any CI environment).
+; DistDir and OutputDir are passed in via /D command-line defines:
 ;
-;   {commonappdata}\LIBS_Analysis\           = C:\ProgramData\LIBS_Analysis\
-;             └─ NIST database\
-;                  ├─ Neutral lines\         ← user can add CSV/XLSX here
-;                  └─ Ionic lines\           ← user can add CSV/XLSX here
+;   iscc /DDistDir="..." /DOutputDir="..." salibs_ci.iss
 ;
-;   {userappdata}\LIBS_Analysis\             = %APPDATA%\LIBS_Analysis\
-;             └─ .nist_cache.db              (auto-built SQLite cache)
-;             └─ recent_files.json           (recent-files history)
+; If you need to build locally with this file:
+;   iscc /DDistDir="%cd%\dist\SALIBS" /DOutputDir="%cd%\installer" salibs_ci.iss
 ;
-; Why ProgramData for the database?
-;   Program Files is read-only for non-admin users on modern Windows.
-;   ProgramData is writable by all users, so anyone can drop a new element
-;   CSV into the folder and the software picks it up on the next Refresh.
-;
-; Build: Open this file in Inno Setup Compiler and press Compile (F9).
+; The original "salibs.iss" with hardcoded paths is kept
+; for convenience when building manually on the dev machine.
 ; ============================================================================
 
-#define MyAppName      "LIBS Spectral Analysis"
+#ifndef DistDir
+  #error DistDir must be defined on the command line: /DDistDir="path\to\dist\SALIBS"
+#endif
+#ifndef OutputDir
+  #define OutputDir "installer"
+#endif
+
+#define MyAppName      "SALIBS"
 #define MyAppVersion   "1.1.1"
 #define MyAppPublisher "JFD Tech"
 #define MyAppURL       "https://www.jfdtech.info"
-#define MyAppExeName   "LIBS_Analysis.exe"
+#define MyAppExeName   "SALIBS.exe"
 #define MyAppAssocName MyAppName + " File"
 #define MyAppAssocExt  ".myp"
 #define MyAppAssocKey  StringChange(MyAppAssocName, " ", "") + MyAppAssocExt
-
-; Source root — the PyInstaller dist folder
-#define DistDir "C:\Users\User\Desktop\Spectral Analysis\SpectralAnalysisSoftware\dist\LIBS_Analysis"
 
 ; ── [Setup] ──────────────────────────────────────────────────────────────────
 [Setup]
@@ -48,20 +40,17 @@ AppPublisherURL={#MyAppURL}
 AppSupportURL={#MyAppURL}
 AppUpdatesURL={#MyAppURL}
 
-; Installed to Program Files (read-only for non-admins — code only goes here)
 DefaultDirName={autopf}\{#MyAppName}
 UninstallDisplayIcon={app}\{#MyAppExeName}
 
-; Require admin so we can write to Program Files AND set ProgramData perms
 PrivilegesRequired=admin
-
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 ChangesAssociations=yes
 DisableProgramGroupPage=yes
 
-OutputDir=C:\Users\User\Desktop
-OutputBaseFilename=LIBS_Spectral_Analysis_Setup
+OutputDir={#OutputDir}
+OutputBaseFilename=SALIBS_Setup_{#MyAppVersion}
 SetupIconFile=assets\icon.ico
 SolidCompression=yes
 WizardStyle=modern
@@ -78,53 +67,33 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; \
 ; ── [Files] ──────────────────────────────────────────────────────────────────
 [Files]
 
-; ── Application binaries → Program Files (read-only, protected) ──────────────
-; Copy everything from the PyInstaller dist folder.
-; The NIST database and Processed Data are inside _internal\ in PyInstaller 6.x builds —
-; we exclude them here and install them separately to ProgramData below.
+; Application binaries → Program Files
 Source: "{#DistDir}\*"; \
   DestDir: "{app}"; \
   Excludes: "_internal\NIST database\*,_internal\NIST database,_internal\Processed Data\*,_internal\Processed Data"; \
   Flags: ignoreversion recursesubdirs createallsubdirs
 
-; ── NIST database → ProgramData (writable by all users) ──────────────────────
-; Source is the copy inside _internal\ that PyInstaller 6.x produced.
-; onlyifdoesntexist means reinstall/upgrade never wipes user-added files.
+; NIST database → ProgramData (writable, never overwritten on reinstall)
 Source: "{#DistDir}\_internal\NIST database\Neutral lines\*"; \
-  DestDir: "{commonappdata}\LIBS_Analysis\NIST database\Neutral lines"; \
+  DestDir: "{commonappdata}\SALIBS\NIST database\Neutral lines"; \
   Flags: ignoreversion recursesubdirs createallsubdirs onlyifdoesntexist
 
 Source: "{#DistDir}\_internal\NIST database\Ionic lines\*"; \
-  DestDir: "{commonappdata}\LIBS_Analysis\NIST database\Ionic lines"; \
+  DestDir: "{commonappdata}\SALIBS\NIST database\Ionic lines"; \
   Flags: ignoreversion recursesubdirs createallsubdirs onlyifdoesntexist
 
-; ── Processed Data (pure-element reference CSVs) → ProgramData ───────────────
-; Same pattern as NIST database: user-writable, never overwritten on reinstall.
-; The app resolves this path at runtime via _get_processed_data_folder().
+; Processed Data → ProgramData
 Source: "{#DistDir}\_internal\Processed Data\*"; \
-  DestDir: "{commonappdata}\LIBS_Analysis\Processed Data"; \
+  DestDir: "{commonappdata}\SALIBS\Processed Data"; \
   Flags: ignoreversion recursesubdirs createallsubdirs onlyifdoesntexist
 
 ; ── [Dirs] ───────────────────────────────────────────────────────────────────
 [Dirs]
-
-; Create the ProgramData root and grant full control to all users so they
-; can add, modify, and delete element files without needing admin rights.
-Name: "{commonappdata}\LIBS_Analysis"; \
-  Permissions: users-full everyone-full
-
-Name: "{commonappdata}\LIBS_Analysis\NIST database"; \
-  Permissions: users-full everyone-full
-
-Name: "{commonappdata}\LIBS_Analysis\NIST database\Neutral lines"; \
-  Permissions: users-full everyone-full
-
-Name: "{commonappdata}\LIBS_Analysis\NIST database\Ionic lines"; \
-  Permissions: users-full everyone-full
-
-; Processed Data folder — writable so users can add/remove pure-element CSVs
-Name: "{commonappdata}\LIBS_Analysis\Processed Data"; \
-  Permissions: users-full everyone-full
+Name: "{commonappdata}\SALIBS";                                Permissions: users-full everyone-full
+Name: "{commonappdata}\SALIBS\NIST database";                  Permissions: users-full everyone-full
+Name: "{commonappdata}\SALIBS\NIST database\Neutral lines";    Permissions: users-full everyone-full
+Name: "{commonappdata}\SALIBS\NIST database\Ionic lines";      Permissions: users-full everyone-full
+Name: "{commonappdata}\SALIBS\Processed Data";                 Permissions: users-full everyone-full
 
 ; ── [Registry] ───────────────────────────────────────────────────────────────
 [Registry]
@@ -140,29 +109,24 @@ Root: HKA; Subkey: "Software\Classes\{#MyAppAssocKey}\shell\open\command"; \
   ValueType: string; ValueName: ""; \
   ValueData: """{app}\{#MyAppExeName}"" ""%1"""
 
-; Store the ProgramData database path in the registry so the app can find it
-; even if PROGRAMDATA is overridden by group policy.
 Root: HKLM; Subkey: "Software\{#MyAppPublisher}\{#MyAppName}"; \
   ValueType: string; ValueName: "DatabasePath"; \
-  ValueData: "{commonappdata}\LIBS_Analysis\NIST database"; \
+  ValueData: "{commonappdata}\SALIBS\NIST database"; \
   Flags: uninsdeletekey
-
-; Store the Processed Data path in the registry for the same reason.
 Root: HKLM; Subkey: "Software\{#MyAppPublisher}\{#MyAppName}"; \
   ValueType: string; ValueName: "ProcessedDataPath"; \
-  ValueData: "{commonappdata}\LIBS_Analysis\Processed Data"; \
+  ValueData: "{commonappdata}\SALIBS\Processed Data"; \
   Flags: uninsdeletekey
 
 ; ── [Icons] ──────────────────────────────────────────────────────────────────
 [Icons]
 Name: "{autoprograms}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; \
-  WorkingDir: "{app}"; IconFilename: "{app}\{#MyAppExeName}"; AppUserModelID: "jfdtech.libsspectralanalysis.1.1.1"
+  WorkingDir: "{app}"; IconFilename: "{app}\{#MyAppExeName}"; AppUserModelID: "jfdtech.salibs.1.1.1"
 Name: "{autodesktop}\{#MyAppName}";  Filename: "{app}\{#MyAppExeName}"; \
-  Tasks: desktopicon; WorkingDir: "{app}"; IconFilename: "{app}\{#MyAppExeName}"; AppUserModelID: "jfdtech.libsspectralanalysis.1.1.1"
+  Tasks: desktopicon; WorkingDir: "{app}"; IconFilename: "{app}\{#MyAppExeName}"; AppUserModelID: "jfdtech.salibs.1.1.1"
 
 ; ── [Run] ────────────────────────────────────────────────────────────────────
 [Run]
-; Launch after install (optional, user can uncheck)
 Filename: "{app}\{#MyAppExeName}"; \
   Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; \
   Flags: nowait postinstall skipifsilent; \

@@ -374,8 +374,8 @@ class UPRSAWidget(QWidget):
         style_toolbar(toolbar)
         self._toolbars.append(toolbar)
 
+        layout.addWidget(canvas, stretch=1)
         layout.addWidget(toolbar)
-        layout.addWidget(canvas)
         return container, fig, canvas
 
     def _create_peaks_table(self) -> QTableWidget:

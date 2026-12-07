@@ -96,12 +96,50 @@ def get_app_icon() -> QIcon:
     return icon
 
 
+def apply_windows_taskbar_icon(window: QWidget) -> None:
+    """Explicitly set Win32 WM_SETICON on *window* so the Windows taskbar shows icon.ico."""
+    if sys.platform != "win32" or window is None:
+        return
+    try:
+        import ctypes
+        ico_path = get_asset_path("icon.ico")
+        if not ico_path.exists():
+            return
+        hwnd = int(window.winId())
+        user32 = ctypes.windll.user32
+        WM_SETICON = 0x0080
+        ICON_SMALL = 0
+        ICON_BIG = 1
+        IMAGE_ICON = 1
+        LR_LOADFROMFILE = 0x0010
+
+        hicon_big = user32.LoadImageW(0, str(ico_path), IMAGE_ICON, 48, 48, LR_LOADFROMFILE)
+        hicon_small = user32.LoadImageW(0, str(ico_path), IMAGE_ICON, 16, 16, LR_LOADFROMFILE)
+        if hicon_big:
+            user32.SendMessageW(hwnd, WM_SETICON, ICON_BIG, hicon_big)
+        if hicon_small:
+            user32.SendMessageW(hwnd, WM_SETICON, ICON_SMALL, hicon_small)
+    except Exception:
+        pass
+
+
 def show_about_dialog(parent: QWidget = None) -> None:
     """Display the modern About dialog with app logo and info."""
     from PyQt6.QtWidgets import QDialog, QFrame
+    from src.gui.theme import (
+        is_dark, C_BG_RAISED, C_BORDER_SUBTLE, C_ACCENT, C_TEXT, C_TEXT2,
+        L_BG_RAISED, L_BORDER_SUBTLE, L_ACCENT, L_TEXT, L_TEXT2,
+    )
+
+    dark = is_dark()
+    accent = C_ACCENT if dark else L_ACCENT
+    text_primary = C_TEXT if dark else L_TEXT
+    text_secondary = C_TEXT2 if dark else L_TEXT2
+    sep_color = C_BORDER_SUBTLE if dark else L_BORDER_SUBTLE
+    btn_bg = C_BG_RAISED if dark else L_BG_RAISED
 
     dialog = QDialog(parent)
-    dialog.setWindowTitle("About LIBS Spectral Analysis")
+    dialog.setWindowTitle("About SALIBS")
     dialog.setFixedSize(500, 380)
     dialog.setWindowIcon(get_app_icon())
 
@@ -124,12 +162,12 @@ def show_about_dialog(parent: QWidget = None) -> None:
 
     title_layout = QVBoxLayout()
     title_layout.setSpacing(4)
-    title_lbl = QLabel("LIBS Spectral Analysis")
-    title_lbl.setStyleSheet("font-size: 14pt; font-weight: bold; color: #3FA9F5;")
-    version_lbl = QLabel("Version 1.1.1  •  Laser-Induced Breakdown Spectroscopy")
-    version_lbl.setStyleSheet("font-size: 9pt; color: #8F9CAE;")
+    title_lbl = QLabel("SALIBS")
+    title_lbl.setStyleSheet(f"font-size: 14pt; font-weight: bold; color: {accent};")
+    version_lbl = QLabel("Version 1.1.1  •  Spectral Analysis for LIBS")
+    version_lbl.setStyleSheet(f"font-size: 9pt; color: {text_secondary};")
     publisher_lbl = QLabel("JFD Tech  |  https://www.jfdtech.info")
-    publisher_lbl.setStyleSheet("font-size: 8.5pt; color: #5C6577;")
+    publisher_lbl.setStyleSheet(f"font-size: 8.5pt; color: {text_secondary};")
 
     title_layout.addWidget(title_lbl)
     title_layout.addWidget(version_lbl)
@@ -142,7 +180,7 @@ def show_about_dialog(parent: QWidget = None) -> None:
     # Separator
     line = QFrame()
     line.setFrameShape(QFrame.Shape.HLine)
-    line.setStyleSheet("color: #2D3344;")
+    line.setStyleSheet(f"color: {sep_color};")
     layout.addWidget(line)
 
     # Description
@@ -156,7 +194,7 @@ def show_about_dialog(parent: QWidget = None) -> None:
         "• ⑥ Model Performance Metrics & Multi-Format Reporting"
     )
     desc_lbl.setWordWrap(True)
-    desc_lbl.setStyleSheet("font-size: 9pt; line-height: 1.4; color: #C2C9D6;")
+    desc_lbl.setStyleSheet(f"font-size: 9pt; line-height: 1.4; color: {text_primary};")
     layout.addWidget(desc_lbl)
 
     layout.addStretch()
@@ -167,9 +205,9 @@ def show_about_dialog(parent: QWidget = None) -> None:
     close_btn = QPushButton("Close")
     close_btn.setFixedWidth(90)
     close_btn.setStyleSheet(
-        "QPushButton { background: #1E2333; border: 1px solid #3FA9F5; border-radius: 4px; "
-        "color: #3FA9F5; padding: 6px; font-weight: bold; }"
-        "QPushButton:hover { background: #3FA9F5; color: #0E121E; }"
+        f"QPushButton {{ background: {btn_bg}; border: 1px solid {accent}; border-radius: 4px; "
+        f"color: {accent}; padding: 6px; font-weight: bold; }}"
+        f"QPushButton:hover {{ background: {accent}; color: #FFFFFF; }}"
     )
     close_btn.clicked.connect(dialog.accept)
     btn_layout.addWidget(close_btn)
@@ -823,6 +861,144 @@ class PeakHoverAnnotator:
         self._hide()
 
 
+class VCHistogramHoverHelper:
+    """Floating themed popover showing hidden ``+N more`` wavelengths on VC histogram bar hover.
+
+    Uses a frameless Qt ToolTip window so hovering causes zero Matplotlib redraws
+    and zero layout shifts, and suppresses itself while pan/zoom tools are active.
+    """
+
+    def __init__(self, canvas, toolbar=None) -> None:
+        from PyQt6.QtWidgets import QFrame
+        self.canvas = canvas
+        self.toolbar = toolbar
+        self._active_key: tuple | None = None
+        self._current_border_color: str | None = None
+
+        self._popup = QFrame(
+            canvas,
+            Qt.WindowType.ToolTip | Qt.WindowType.FramelessWindowHint,
+        )
+        self._popup.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
+        self._popup.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        popup_layout = QVBoxLayout(self._popup)
+        popup_layout.setContentsMargins(10, 8, 10, 8)
+        popup_layout.setSpacing(4)
+
+        self._header_lbl = QLabel()
+        self._header_lbl.setTextFormat(Qt.TextFormat.RichText)
+        popup_layout.addWidget(self._header_lbl)
+
+        self._body_lbl = QLabel()
+        self._body_lbl.setTextFormat(Qt.TextFormat.PlainText)
+        popup_layout.addWidget(self._body_lbl)
+
+        self._popup.hide()
+        self.update_theme()
+
+        self._cid_motion = canvas.mpl_connect("motion_notify_event", self._on_motion)
+        self._cid_leave = canvas.mpl_connect("axes_leave_event", self._on_leave)
+
+    def update_theme(self) -> None:
+        """Apply active Dark/Light theme styling to the hover popover."""
+        from src.gui.theme import (
+            get_chart_axes_bg, get_chart_text, get_chart_text2,
+            get_chart_border, FONT_FAMILY_MONO,
+        )
+        bg = get_chart_axes_bg()
+        text = get_chart_text()
+        text2 = get_chart_text2()
+        border = self._current_border_color or get_chart_border()
+        self._popup.setStyleSheet(
+            f"QFrame {{ background-color: {bg}; border: 1.5px solid {border}; border-radius: 6px; }}"
+        )
+        self._header_lbl.setStyleSheet(
+            f"color: {text}; font-size: 9pt; font-weight: 700; background: transparent; border: none;"
+        )
+        self._body_lbl.setStyleSheet(
+            f"color: {text2}; font-family: '{FONT_FAMILY_MONO}', Consolas, monospace; "
+            f"font-size: 9pt; background: transparent; border: none;"
+        )
+
+    def hide_popup(self) -> None:
+        """Hide the popover and reset hover state."""
+        self._active_key = None
+        if self._popup.isVisible():
+            self._popup.hide()
+
+    def _on_leave(self, _event) -> None:
+        self.hide_popup()
+
+    def _on_motion(self, event) -> None:
+        if self.toolbar is not None and getattr(self.toolbar, "mode", ""):
+            self.hide_popup()
+            return
+
+        ax = getattr(event, "inaxes", None)
+        if ax is None or event.xdata is None or event.ydata is None:
+            self.hide_popup()
+            return
+
+        bars = getattr(ax, "_vc_hover_bars", None)
+        if not bars:
+            self.hide_popup()
+            return
+
+        matched = None
+        for b in bars:
+            if not b.get("hidden_wls"):
+                continue
+            if b["x0"] <= event.xdata <= b["x1"] and b["y0"] <= event.ydata <= b["y1"]:
+                matched = b
+                break
+
+        if matched is None:
+            self.hide_popup()
+            return
+
+        key = (matched["tier_label"], len(matched["hidden_wls"]), matched["hidden_wls"][0])
+        if key != self._active_key:
+            self._active_key = key
+            self._current_border_color = matched["tier_color"]
+            hidden = matched["hidden_wls"]
+            self._header_lbl.setText(
+                f"<span style='color:{matched['tier_color']};'>●</span> "
+                f"{matched['tier_label']} &nbsp;—&nbsp; +{len(hidden)} more lines (nm)"
+            )
+            cols = 4 if len(hidden) > 12 else 3
+            rows = [
+                "   ".join(f"{w:6.1f}" for w in hidden[r:r + cols])
+                for r in range(0, len(hidden), cols)
+            ]
+            self._body_lbl.setText("\n".join(rows))
+            self.update_theme()
+            self._popup.adjustSize()
+
+        # Position near cursor and clamp within available screen geometry
+        from PyQt6.QtGui import QCursor
+        cursor_pos = QCursor.pos()
+        screen = QApplication.screenAt(cursor_pos) or QApplication.primaryScreen()
+        avail = screen.availableGeometry() if screen else None
+
+        pw = self._popup.width()
+        ph = self._popup.height()
+        px = cursor_pos.x() + 14
+        py = cursor_pos.y() + 14
+        if avail is not None:
+            if px + pw > avail.right() - 8:
+                px = cursor_pos.x() - pw - 14
+            if px < avail.left() + 8:
+                px = avail.left() + 8
+            if py + ph > avail.bottom() - 8:
+                py = cursor_pos.y() - ph - 14
+            if py < avail.top() + 8:
+                py = avail.top() + 8
+
+        self._popup.move(px, py)
+        if not self._popup.isVisible():
+            self._popup.show()
+
+
 class FileSelector(QWidget):
     """
     File selection widget with label.
@@ -918,8 +1094,8 @@ class FileHistory:
     Files are grouped by a *role* string (e.g. 'peaks', 'spectra', 'nist')
     so each widget shows only its own relevant history.
 
-    Storage: %APPDATA%/LIBS_Analysis/recent_files.json  (Windows)
-             ~/.config/LIBS_Analysis/recent_files.json   (Linux / Mac)
+    Storage: %APPDATA%/SALIBS/recent_files.json  (Windows)
+             ~/.config/SALIBS/recent_files.json   (Linux / Mac)
     """
 
     _STORAGE_PATH: Path = None   # resolved once on first use
@@ -948,7 +1124,7 @@ class FileHistory:
                 base = Path(os.environ.get("APPDATA", Path.home()))
             else:
                 base = Path.home() / ".config"
-            cls._STORAGE_PATH = base / "LIBS_Analysis" / "recent_files.json"
+            cls._STORAGE_PATH = base / "SALIBS" / "recent_files.json"
         return cls._STORAGE_PATH
 
     def _load(self):
@@ -1120,9 +1296,6 @@ class NotesPanel(QWidget):
         # ── Title / toggle bar ────────────────────────────────────────────
         self._header = QWidget()
         self._header.setFixedHeight(26)
-        self._header.setStyleSheet(
-            f"background: {C_BG_RAISED}; border-top: 1px solid {C_BORDER_SUBTLE};"
-        )
         self._header.setCursor(Qt.CursorShape.PointingHandCursor)
 
         header_row = QHBoxLayout(self._header)
@@ -1130,43 +1303,36 @@ class NotesPanel(QWidget):
         header_row.setSpacing(6)
 
         self._toggle_icon = QLabel("▶")
-        self._toggle_icon.setStyleSheet(f"color: {C_TEXT_MUTED}; font-size: 8pt;")
         header_row.addWidget(self._toggle_icon)
 
-        title_lbl = QLabel("Application Log")
-        title_font = title_lbl.font()
+        self._title_lbl = QLabel("Application Log")
+        title_font = self._title_lbl.font()
         title_font.setBold(True)
         title_font.setPointSize(9)
-        title_lbl.setFont(title_font)
-        title_lbl.setStyleSheet(f"color: {C_TEXT};")
-        header_row.addWidget(title_lbl)
+        self._title_lbl.setFont(title_font)
+        header_row.addWidget(self._title_lbl)
 
         # Live "last message" preview shown while collapsed
         self._preview_lbl = QLabel("")
-        self._preview_lbl.setStyleSheet(f"color: {C_TEXT_MUTED}; font-size: 8pt;")
         from PyQt6.QtWidgets import QSizePolicy as _QSP
         self._preview_lbl.setSizePolicy(_QSP.Policy.Ignored, _QSP.Policy.Preferred)
         from PyQt6.QtCore import Qt as _Qt
         self._preview_lbl.setAlignment(_Qt.AlignmentFlag.AlignLeft | _Qt.AlignmentFlag.AlignVCenter)
         header_row.addWidget(self._preview_lbl, stretch=1)
 
-        clear_btn = QPushButton("Clear")
-        clear_btn.setFixedHeight(18)
-        clear_btn.setMaximumWidth(55)
-        clear_btn.setStyleSheet(
-            f"QPushButton {{ background: transparent; border: 1px solid {C_BORDER_SUBTLE}; "
-            f"border-radius: 3px; color: {C_TEXT_MUTED}; font-size: 8pt; padding: 0 6px; }}"
-            f"QPushButton:hover {{ border-color: {C_ACCENT}; color: {C_ACCENT}; }}"
-        )
-        clear_btn.clicked.connect(self.clear)
-        header_row.addWidget(clear_btn)
+        self._clear_btn = QPushButton("Clear")
+        self._clear_btn.setFixedHeight(18)
+        self._clear_btn.setMaximumWidth(55)
+        self._clear_btn.clicked.connect(self.clear)
+        header_row.addWidget(self._clear_btn)
 
-        copy_btn = QPushButton("Copy")
-        copy_btn.setFixedHeight(18)
-        copy_btn.setMaximumWidth(55)
-        copy_btn.setStyleSheet(clear_btn.styleSheet())
-        copy_btn.clicked.connect(self._on_copy)
-        header_row.addWidget(copy_btn)
+        self._copy_btn = QPushButton("Copy")
+        self._copy_btn.setFixedHeight(18)
+        self._copy_btn.setMaximumWidth(55)
+        self._copy_btn.clicked.connect(self._on_copy)
+        header_row.addWidget(self._copy_btn)
+
+        self.apply_theme()
 
         outer.addWidget(self._header)
 
@@ -1195,6 +1361,33 @@ class NotesPanel(QWidget):
             logging.Formatter("%(asctime)s [%(levelname)s] %(name)s: %(message)s",
                               datefmt="%H:%M:%S"))
         logging.getLogger().addHandler(self._log_handler)
+
+    def apply_theme(self) -> None:
+        """Refresh NotesPanel header and button styles for the active theme."""
+        from src.gui.theme import (
+            is_dark, C_BG_RAISED, C_BORDER_SUBTLE, C_TEXT_MUTED, C_TEXT, C_ACCENT,
+            L_BG_RAISED, L_BORDER_SUBTLE, L_TEXT_MUTED, L_TEXT, L_ACCENT,
+        )
+        dark = is_dark()
+        bg = C_BG_RAISED if dark else L_BG_RAISED
+        border = C_BORDER_SUBTLE if dark else L_BORDER_SUBTLE
+        muted = C_TEXT_MUTED if dark else L_TEXT_MUTED
+        text = C_TEXT if dark else L_TEXT
+        accent = C_ACCENT if dark else L_ACCENT
+
+        self._header.setStyleSheet(
+            f"background: {bg}; border-top: 1px solid {border};"
+        )
+        self._toggle_icon.setStyleSheet(f"color: {muted}; font-size: 8pt;")
+        self._title_lbl.setStyleSheet(f"color: {text};")
+        self._preview_lbl.setStyleSheet(f"color: {muted}; font-size: 8pt;")
+        btn_css = (
+            f"QPushButton {{ background: transparent; border: 1px solid {border}; "
+            f"border-radius: 3px; color: {muted}; font-size: 8pt; padding: 0 6px; }}"
+            f"QPushButton:hover {{ border-color: {accent}; color: {accent}; }}"
+        )
+        self._clear_btn.setStyleSheet(btn_css)
+        self._copy_btn.setStyleSheet(btn_css)
 
     # ------------------------------------------------------------------
     # Toggle
@@ -1453,60 +1646,27 @@ def make_table_toolbar(
     * Enabling/disabling ``copy_btn`` as appropriate.
     * Connecting ``copy_btn.clicked`` to :func:`on_copy_table_clicked` or a custom slot.
     """
-    from src.gui.theme import (
-        C_BG_BASE, C_BG_RAISED, C_BG_INPUT, C_BORDER, C_ACCENT,
-        C_TEXT, C_TEXT2, C_TEXT_MUTED,
-    )
-
     # ── Toolbar strip ──────────────────────────────────────────────────
     toolbar = QWidget()
+    toolbar.setObjectName("TableToolbar")
     toolbar.setFixedHeight(34)
-    toolbar.setStyleSheet(
-        f"background-color: {C_BG_RAISED}; border-bottom: 1px solid {C_BORDER};"
-    )
     tb_layout = QHBoxLayout(toolbar)
     tb_layout.setContentsMargins(8, 0, 8, 0)
     tb_layout.setSpacing(8)
 
     row_label = QLabel(row_label_text)
-    row_label.setStyleSheet(
-        f"color: {C_TEXT2}; font-size: 9pt; background: transparent; border: none;"
-    )
+    row_label.setObjectName("TableRowLabel")
     tb_layout.addWidget(row_label)
     tb_layout.addStretch()
 
     copy_btn = QPushButton("⎘  Copy")
+    copy_btn.setObjectName("TableCopyBtn")
     copy_btn.setCheckable(True)
     copy_btn.setFixedHeight(24)
     copy_btn.setToolTip(
         "Copy all rows as tab-separated values to clipboard.\n"
         "Click again to deselect."
     )
-    copy_btn.setStyleSheet(f"""
-QPushButton {{
-    background-color: {C_BG_INPUT};
-    color: {C_TEXT2};
-    border: 1px solid {C_BORDER};
-    border-radius: 4px;
-    padding: 0 10px;
-    font-size: 9pt;
-}}
-QPushButton:hover {{
-    background-color: {C_BG_RAISED};
-    color: {C_TEXT};
-    border-color: {C_ACCENT};
-}}
-QPushButton:checked {{
-    background-color: {C_ACCENT};
-    color: #ffffff;
-    border-color: {C_ACCENT};
-}}
-QPushButton:disabled {{
-    color: {C_TEXT_MUTED};
-    border-color: {C_BORDER};
-    background-color: {C_BG_BASE};
-}}
-""")
     copy_btn.setEnabled(False)
     tb_layout.addWidget(copy_btn)
 

@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-Application Theme — Spectral Analysis Software
+Application Theme — SALIBS
 Professional Scientific Dark Theme
 
 Design language: clean, high-information-density, precision-focused.
@@ -537,6 +537,50 @@ QFrame[frameShape="5"] {{
     color: {C_BORDER};
 }}
 
+/* ═══════════════════════════════════════════════════════════════════════
+   TABLE TOOLBAR & COPY BUTTON
+   ═══════════════════════════════════════════════════════════════════════ */
+
+#TableToolbar {{
+    background-color: {C_BG_RAISED};
+    border-bottom: 1px solid {C_BORDER};
+}}
+
+#TableRowLabel {{
+    color: {C_TEXT2};
+    font-size: 9pt;
+    background: transparent;
+    border: none;
+}}
+
+#TableCopyBtn {{
+    background-color: {C_BG_INPUT};
+    color: {C_TEXT2};
+    border: 1px solid {C_BORDER};
+    border-radius: 4px;
+    padding: 0 10px;
+    font-size: 9pt;
+    min-height: 22px;
+}}
+
+#TableCopyBtn:hover {{
+    background-color: {C_BG_RAISED};
+    color: {C_TEXT};
+    border-color: {C_ACCENT};
+}}
+
+#TableCopyBtn:checked {{
+    background-color: {C_ACCENT};
+    color: #ffffff;
+    border-color: {C_ACCENT};
+}}
+
+#TableCopyBtn:disabled {{
+    color: {C_TEXT_MUTED};
+    border-color: {C_BORDER};
+    background-color: {C_BG_BASE};
+}}
+
 """
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -553,6 +597,50 @@ def set_theme(name: str) -> None:
 
 def is_dark() -> bool:
     return _current_theme == "dark"
+
+
+def get_qt_palette():
+    """Return a QPalette matching the active theme so non-QSS fallbacks stay consistent."""
+    from PyQt6.QtGui import QPalette, QColor
+    pal = QPalette()
+    if is_dark():
+        bg_base   = QColor(C_BG_BASE)
+        bg_panel  = QColor(C_BG_PANEL)
+        bg_input  = QColor(C_BG_INPUT)
+        bg_raised = QColor(C_BG_RAISED)
+        text      = QColor(C_TEXT)
+        text2     = QColor(C_TEXT2)
+        muted     = QColor(C_TEXT_MUTED)
+        accent    = QColor(C_ACCENT)
+        alt_row   = QColor(C_ROW_ALT)
+    else:
+        bg_base   = QColor(L_BG_BASE)
+        bg_panel  = QColor(L_BG_PANEL)
+        bg_input  = QColor(L_BG_INPUT)
+        bg_raised = QColor(L_BG_RAISED)
+        text      = QColor(L_TEXT)
+        text2     = QColor(L_TEXT2)
+        muted     = QColor(L_TEXT_MUTED)
+        accent    = QColor(L_ACCENT)
+        alt_row   = QColor(L_ROW_ALT)
+
+    pal.setColor(QPalette.ColorRole.Window, bg_panel)
+    pal.setColor(QPalette.ColorRole.WindowText, text)
+    pal.setColor(QPalette.ColorRole.Base, bg_input)
+    pal.setColor(QPalette.ColorRole.AlternateBase, alt_row)
+    pal.setColor(QPalette.ColorRole.ToolTipBase, bg_raised)
+    pal.setColor(QPalette.ColorRole.ToolTipText, text)
+    pal.setColor(QPalette.ColorRole.Text, text)
+    pal.setColor(QPalette.ColorRole.Button, bg_raised)
+    pal.setColor(QPalette.ColorRole.ButtonText, text2)
+    pal.setColor(QPalette.ColorRole.BrightText, QColor("#ffffff"))
+    pal.setColor(QPalette.ColorRole.Highlight, accent)
+    pal.setColor(QPalette.ColorRole.HighlightedText, QColor("#ffffff"))
+    pal.setColor(QPalette.ColorRole.PlaceholderText, muted)
+    pal.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.Text, muted)
+    pal.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.WindowText, muted)
+    pal.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.ButtonText, muted)
+    return pal
 
 
 def get_chart_bg() -> str:
@@ -1224,6 +1312,46 @@ QToolBar QToolButton:pressed {{
 QToolBar QToolButton:checked {{
     background-color: #C0D8F8;
     border-color: {L_ACCENT};
+}}
+
+#TableToolbar {{
+    background-color: {L_BG_RAISED};
+    border-bottom: 1px solid {L_BORDER};
+}}
+
+#TableRowLabel {{
+    color: {L_TEXT2};
+    font-size: 9pt;
+    background: transparent;
+    border: none;
+}}
+
+#TableCopyBtn {{
+    background-color: {L_BG_INPUT};
+    color: {L_TEXT2};
+    border: 1px solid {L_BORDER};
+    border-radius: 4px;
+    padding: 0 10px;
+    font-size: 9pt;
+    min-height: 22px;
+}}
+
+#TableCopyBtn:hover {{
+    background-color: {L_BG_RAISED};
+    color: {L_TEXT};
+    border-color: {L_ACCENT};
+}}
+
+#TableCopyBtn:checked {{
+    background-color: {L_ACCENT};
+    color: #ffffff;
+    border-color: {L_ACCENT};
+}}
+
+#TableCopyBtn:disabled {{
+    color: {L_TEXT_MUTED};
+    border-color: {L_BORDER};
+    background-color: {L_BG_BASE};
 }}
 
 """

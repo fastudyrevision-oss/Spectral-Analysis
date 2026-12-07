@@ -1,16 +1,16 @@
 # -*- mode: python ; coding: utf-8 -*-
 """
-PyInstaller spec for LIBS Spectral Analysis Software
-Produces:  dist/LIBS_Analysis/LIBS_Analysis.exe
+PyInstaller spec for SALIBS (Spectral Analysis for LIBS)
+Produces:  dist/SALIBS/SALIBS.exe
 
-Build:  pyinstaller LIBS_Analysis.spec --clean
+Build:  pyinstaller SALIBS.spec --clean
 
 Requires:  PyInstaller >= 6.x, NumPy >= 2.x
 
 Delivery layout
 ---------------
-dist/LIBS_Analysis/
-  LIBS_Analysis.exe
+dist/SALIBS/
+  SALIBS.exe
   NIST database/            <- sits BESIDE the exe, user-editable
     Neutral lines/          <- user can drop new CSV/XLSX files here
     Ionic lines/
@@ -110,8 +110,9 @@ a = Analysis(
     hooksconfig={},
     runtime_hooks=['rthook_pyarrow.py'],
     excludes=[
-        # Fix AttributeError: module 'pyarrow' has no attribute '__version__'
+        # Fix AttributeError / ImportError: module has no attribute '__version__'
         'pyarrow',
+        'pytz',
         # Exclude massive machine learning / deep learning packages
         'torch', 'torchvision', 'torchaudio',
         'transformers', 'tokenizers', 'safetensors', 'sentence_transformers',
@@ -145,7 +146,7 @@ exe = EXE(
     a.scripts,
     [],
     exclude_binaries=True,
-    name='LIBS_Analysis',
+    name='SALIBS',
     debug=False,
     strip=False,
     upx=False,
@@ -168,5 +169,5 @@ coll = COLLECT(
       if os.path.isdir('Processed Data') else []),
     strip=False,
     upx=False,
-    name='LIBS_Analysis',
+    name='SALIBS',
 )

@@ -263,7 +263,7 @@ Generates htmlcov/index.html with detailed coverage
 
 ## CONCLUSION
 
-The Spectral Analysis Software is **feature-complete**, **fully tested**, and **production-ready**.
+The SALIBS is **feature-complete**, **fully tested**, and **production-ready**.
 
 All core algorithms have been validated against real LIBS spectroscopy data. The GUI provides an intuitive interface for the complete 3-step analysis workflow. The comprehensive test suite (73 tests) ensures reliability and maintainability.
 

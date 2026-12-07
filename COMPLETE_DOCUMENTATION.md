@@ -1,4 +1,4 @@
-# LIBS Spectral Analysis Software — Complete Technical Documentation
+# SALIBS (Spectral Analysis for LIBS) — Complete Technical Documentation
 
 > **Updated from full source code analysis — August 2026.**
 > Every statement below is derived directly from the implementation.
@@ -58,7 +58,7 @@ The following features were added since the previous documentation revision:
 
 ### Purpose of the Software
 
-LIBS Spectral Analysis Software is a desktop scientific application for processing, analysing, and interpreting **Laser-Induced Breakdown Spectroscopy (LIBS)** data. It implements a structured six-step pipeline that takes a raw LIBS spectrum CSV file and produces element identifications, confidence rankings, validation coefficients, and model performance metrics.
+SALIBS (Spectral Analysis for LIBS) is a desktop scientific application for processing, analysing, and interpreting **Laser-Induced Breakdown Spectroscopy (LIBS)** data. It implements a structured six-step pipeline that takes a raw LIBS spectrum CSV file and produces element identifications, confidence rankings, validation coefficients, and model performance metrics.
 
 ### Main Objective
 
@@ -234,7 +234,7 @@ flowchart LR
 SpectralAnalysisSoftware/
 │
 ├── gui_launcher.py          Entry point — adds src/ to sys.path, calls main_window.main()
-├── LIBS_Analysis.spec       PyInstaller build specification for standalone EXE
+├── SALIBS.spec       PyInstaller build specification for standalone EXE
 ├── requirements.txt         Python package dependencies with minimum versions
 ├── pytest.ini               Pytest configuration (test paths, markers, output)
 ├── conftest.py              Root-level pytest fixtures (QApplication session fixture)
@@ -296,7 +296,7 @@ SpectralAnalysisSoftware/
 │
 ├── docs/                    Developer documentation (mirrors root COMPLETE_DOCUMENTATION.md)
 ├── .session/                Auto-generated session persistence CSVs
-├── dist/LIBS_Analysis/      PyInstaller output: LIBS_Analysis.exe + DLLs
+├── dist/SALIBS/      PyInstaller output: SALIBS.exe + DLLs
 └── build/                   PyInstaller intermediate build artefacts
 ```
 
@@ -353,7 +353,7 @@ The GUI is a `QMainWindow` containing a `QTabWidget` with seven tabs. A shared `
 
 ### Application Window
 
-- **Title:** `"Spectral Analysis Software  |  5-Step LIBS Pipeline"`
+- **Title:** `"SALIBS  |  5-Step LIBS Pipeline"`
 - **Default size:** 1440 × 900 px
 - **Initial theme:** Dark
 - **Font:** Segoe UI 10 pt
@@ -593,7 +593,7 @@ Tables with zero rows are silently skipped. If no data is available at all, an i
 Opens a save-file dialog (default name: `LIBS_Analysis_Summary_{ts}.pdf`). Generates a dark-themed multi-page PDF using `matplotlib.backends.backend_pdf.PdfPages` (no reportlab dependency):
 
 **Page 1 — Cover page:**
-- Title "LIBS Spectral Analysis / Analysis Summary Report"
+- Title "SALIBS / Analysis Summary Report"
 - Timestamp
 - 4 key metrics block (Detected Peaks / Identified Elements / Primary Element / Mean VC) with accent colours
 
@@ -1025,7 +1025,7 @@ step1.result_ready.connect(lambda data: step2.load_from_step1(data))
 
 ### Starting the Application
 
-Double-click `LIBS_Analysis.exe` (standalone) or run `python gui_launcher.py` (from source).
+Double-click `SALIBS.exe` (standalone) or run `python gui_launcher.py` (from source).
 
 ### Auto-Handoff Workflow (Recommended)
 

@@ -954,6 +954,9 @@ class Step3Widget(QWidget):
             self._show_placeholders()
         self._header.apply_theme()
         self._params_section.apply_theme()
+        from src.gui.theme import primary_button_style, secondary_button_style
+        self.match_button.setStyleSheet(primary_button_style())
+        self.reset_button.setStyleSheet(secondary_button_style())
         style_toolbar(self.freq_toolbar)
         style_toolbar(self.score_toolbar)
 

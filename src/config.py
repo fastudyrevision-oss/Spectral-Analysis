@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-Configuration Management for Spectral Analysis Software
+Configuration Management for SALIBS (Spectral Analysis for LIBS)
 
 All tunable parameters are centralized here for easy configuration.
 """

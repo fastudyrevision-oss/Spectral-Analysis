@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-GUI Launcher - Start the Spectral Analysis Software GUI
+GUI Launcher - Start the SALIBS Desktop Application
 
 Run this script to launch the PyQt6 desktop application.
 """
@@ -18,7 +18,7 @@ if sys.platform == "win32":
     try:
         import ctypes
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(
-            "jfdtech.libsspectralanalysis.1.1.1"
+            "jfdtech.salibs.1.1.1"
         )
     except Exception:
         pass
@@ -26,11 +26,11 @@ if sys.platform == "win32":
 
 def _show_fatal_error(error_msg: str) -> None:
     """Display a fatal error message to the user before application exits."""
-    # Write to crash log in %APPDATA%/LIBS_Analysis or local directory
+    # Write to crash log in %APPDATA%/SALIBS or local directory
     try:
         appdata = os.environ.get("APPDATA", "")
         if appdata:
-            crash_dir = Path(appdata) / "LIBS_Analysis"
+            crash_dir = Path(appdata) / "SALIBS"
             crash_dir.mkdir(parents=True, exist_ok=True)
             log_file = crash_dir / "crash.log"
         else:
@@ -46,8 +46,8 @@ def _show_fatal_error(error_msg: str) -> None:
             import ctypes
             ctypes.windll.user32.MessageBoxW(
                 0,
-                f"Spectral Analysis Software failed to start:\n\n{error_msg[:1000]}\n\nSee crash.log for details.",
-                "Spectral Analysis Startup Error",
+                f"SALIBS failed to start:\n\n{error_msg[:1000]}\n\nSee crash.log for details.",
+                "SALIBS Startup Error",
                 0x10 | 0x0  # MB_ICONERROR | MB_OK
             )
             return

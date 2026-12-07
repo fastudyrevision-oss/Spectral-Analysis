@@ -289,8 +289,8 @@ def generate_pdf_report(
     7. (Optional) Step 4 summary — top-5 elements table + ranking chart image;
        included when *step4_results* is not ``None``.
 
-    Document metadata: title = "LIBS Validation Report",
-    author = "Spectral Analysis Software".
+    Document metadata: title = "SALIBS Validation Report",
+    author = "SALIBS".
 
     On any exception the partial file is deleted and the exception is re-raised.
 
@@ -358,8 +358,8 @@ def generate_pdf_report(
         # --- Document setup --------------------------------------------------
         doc = SimpleDocTemplate(
             str(filepath),
-            title="LIBS Validation Report",
-            author="Spectral Analysis Software",
+            title="SALIBS Validation Report",
+            author="SALIBS",
             leftMargin=2 * cm,
             rightMargin=2 * cm,
             topMargin=2 * cm,
@@ -417,7 +417,7 @@ def generate_pdf_report(
         # 1. Cover page                                                        #
         # ------------------------------------------------------------------ #
         flowables.append(Spacer(1, 1 * cm))
-        flowables.append(Paragraph("Spectral Analysis Software", style_h1))
+        flowables.append(Paragraph("SALIBS", style_h1))
         flowables.append(Paragraph("LIBS Validation Report", style_center))
         flowables.append(Spacer(1, 0.5 * cm))
 

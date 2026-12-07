@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Spectral Analysis Software - Core package"""
+"""SALIBS - Core package"""
 
 from .config import (
     STEP1_PARAMS, STEP2_PARAMS, STEP3_PARAMS,

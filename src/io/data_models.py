@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-Data Models for Spectral Analysis Software
+Data Models for SALIBS
 
 Type-safe data structures using Python dataclasses.
 """

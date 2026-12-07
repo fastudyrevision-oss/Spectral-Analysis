@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-Signature Circular Loading & Transition Manager — Spectral Analysis Software
+Signature Circular Loading & Transition Manager — SALIBS
 src/gui/signature_loader.py
 
 A physics-driven, high-performance circular loading indicator and modal/panel

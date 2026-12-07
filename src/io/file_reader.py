@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-File Reader for Spectral Analysis Software
+File Reader for SALIBS
 
 Reads CSV files with robust validation, flexible column detection,
 and automatic delimiter detection.

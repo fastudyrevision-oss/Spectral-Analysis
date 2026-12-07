@@ -1,4 +1,4 @@
-# Spectral Analysis Software - Implementation Status
+# SALIBS - Implementation Status
 
 ## ✅ PROJECT COMPLETE: Phase 1-3 (Core Processing)
 

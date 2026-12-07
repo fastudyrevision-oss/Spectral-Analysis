@@ -31,6 +31,7 @@ from src.gui.charts import ChartEngine
 from src.gui.gui_utils import (
     HighDpiToolbar as NavigationToolbar2QT,
     make_table_toolbar, on_copy_table_clicked, ForegroundDelegate,
+    VCHistogramHoverHelper,
 )
 import src.gui.theme as _theme
 from src.gui.theme import (
@@ -38,7 +39,7 @@ from src.gui.theme import (
     C_BG_DEEP, C_BG_CARD, C_BG_INPUT, C_BG_PANEL,
     C_TEXT, C_TEXT2, C_TEXT_MUTED, C_BORDER,
     step_title_font, summary_banner_style, secondary_button_style,
-    get_chart_bg,
+    get_chart_bg, get_chart_text, get_chart_text2,
 )
 
 if TYPE_CHECKING:
@@ -402,6 +403,7 @@ class SummaryWidget(QWidget):
         # ── Step 5 section ────────────────────────────────────────────────
         self._section_s5 = _section_header("⑤ Validation with Reference Spectra")
         details_layout.addWidget(self._section_s5)
+        self._vc_hover = VCHistogramHoverHelper(self._vc_canvas)
         details_layout.addWidget(self._wrap_canvas(self._vc_canvas, "Validation Coefficient Distribution"))
 
         self._vc_table = self._make_small_table(
@@ -578,6 +580,8 @@ class SummaryWidget(QWidget):
             canvas.setStyleSheet(f"background-color: {chart_bg};")
 
         # Re-render all charts with updated theme colors
+        if hasattr(self, "_vc_hover"):
+            self._vc_hover.update_theme()
         self.refresh()
 
     # ──────────────────────────────────────────────────────────────────────
@@ -585,6 +589,8 @@ class SummaryWidget(QWidget):
     # ──────────────────────────────────────────────────────────────────────
 
     def _show_all_placeholders(self):
+        if hasattr(self, "_vc_hover"):
+            self._vc_hover.hide_popup()
         for fig, canvas in [
             (self._funnel_fig,  self._funnel_canvas),
             (self._metrics_fig, self._metrics_canvas),
@@ -608,16 +614,21 @@ class SummaryWidget(QWidget):
 
     def refresh(self):
         """Pull the latest data from every step widget and update all panels."""
+        from PyQt6.QtWidgets import QApplication
         self._cleared = False  # explicit refresh rearms auto-refresh
-        self._refresh_step1()
-        self._refresh_step2()
-        self._refresh_step3()
-        self._refresh_step4()
-        self._refresh_step5()
-        self._refresh_uprsa()
-        self._refresh_step6()
-        self._refresh_composition()
-        self._refresh_conclusions()
+        for step_fn in (
+            self._refresh_step1,
+            self._refresh_step2,
+            self._refresh_step3,
+            self._refresh_step4,
+            self._refresh_step5,
+            self._refresh_uprsa,
+            self._refresh_step6,
+            self._refresh_composition,
+            self._refresh_conclusions,
+        ):
+            step_fn()
+            QApplication.processEvents()
 
     def refresh_if_not_cleared(self) -> None:
         """Called on tab-switch. Skips refresh when user has explicitly cleared."""
@@ -711,9 +722,9 @@ class SummaryWidget(QWidget):
                 intensities = np.array([p.intensity for p in peaks])
                 ax.hist(intensities, bins=min(30, len(peaks)),
                         color=C_ACCENT2, edgecolor='none', alpha=0.85)
-                ax.set_xlabel("Intensity", color=C_TEXT, fontsize=11)              # was 8
-                ax.set_ylabel("Count", color=C_TEXT, fontsize=11)                   # was 8
-                ax.set_title("Peak Intensity Distribution", color=C_TEXT, fontsize=12)  # was 9
+                ax.set_xlabel("Intensity", color=get_chart_text(), fontsize=11)              # was 8
+                ax.set_ylabel("Count", color=get_chart_text(), fontsize=11)                   # was 8
+                ax.set_title("Peak Intensity Distribution", color=get_chart_text(), fontsize=12)  # was 9
                 ChartEngine.apply_dark_style(fig, ax)
 
                 # Update stat card
@@ -1028,7 +1039,7 @@ class SummaryWidget(QWidget):
 
                 self._composition_table.setItem(i, 0, QTableWidgetItem(el))
                 tier_item = QTableWidgetItem(tier)
-                tier_item.setForeground(QColor(tier_colours.get(tier, "#AEB7C4")))
+                tier_item.setForeground(QColor(tier_colours.get(tier, get_chart_text2())))
                 self._composition_table.setItem(i, 1, tier_item)
                 self._composition_table.setItem(i, 2, QTableWidgetItem(lines))
                 self._composition_table.setItem(i, 3, QTableWidgetItem(mvc_s))
@@ -1189,7 +1200,7 @@ class SummaryWidget(QWidget):
         from src.gui.gui_utils import show_error, show_info
 
         ts = datetime.now().strftime("%Y%m%d_%H%M%S")
-        default_name = f"LIBS_Analysis_Summary_{ts}.pdf"
+        default_name = f"SALIBS_Analysis_Summary_{ts}.pdf"
         filepath, _ = QFileDialog.getSaveFileName(
             self, "Save Summary PDF",
             str(Path.home() / default_name),
@@ -1211,7 +1222,7 @@ class SummaryWidget(QWidget):
                 ax_c.set_facecolor("#1A1D2B")
                 ax_c.axis("off")
 
-                ax_c.text(0.5, 0.72, "LIBS Spectral Analysis",
+                ax_c.text(0.5, 0.72, "SALIBS",
                           ha="center", va="center", fontsize=24,
                           fontweight="bold", color="#3FA9F5",
                           transform=ax_c.transAxes)
@@ -1321,9 +1332,9 @@ class SummaryWidget(QWidget):
 
                 # PDF metadata
                 info = pdf.infodict()
-                info['Title']   = "LIBS Analysis Summary"
-                info['Subject'] = "Spectral Analysis Software Report"
-                info['Creator'] = "LIBS Spectral Analysis Software"
+                info['Title']   = "SALIBS Analysis Summary"
+                info['Subject'] = "SALIBS Spectral Analysis Report"
+                info['Creator'] = "SALIBS"
 
             show_info("Export Successful", f"PDF report saved to:\n{filepath}")
             logger.info("Summary PDF export complete: %s", filepath)

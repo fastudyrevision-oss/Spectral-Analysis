@@ -33,7 +33,10 @@ from src.gui.step5_widget import Step5Widget
 from src.gui.step6_widget import Step6Widget
 from src.gui.uprsa_widget import UPRSAWidget
 from src.gui.summary_widget import SummaryWidget
-from src.gui.gui_utils import NotesPanel, FileHistory, get_app_icon, show_about_dialog, ThemeSwitchOverlay
+from src.gui.gui_utils import (
+    NotesPanel, FileHistory, get_app_icon, apply_windows_taskbar_icon,
+    show_about_dialog, ThemeSwitchOverlay,
+)
 from src.gui.signature_loader import SignatureLoadingOverlay, SignatureCircularProgress
 from src.gui.theme import APP_STYLESHEET, LIGHT_STYLESHEET, FONT_FAMILY_UI, FONT_SIZE_BASE
 import src.gui.theme as _theme_module
@@ -50,7 +53,7 @@ def _qt_excepthook(exc_type, exc_value, exc_traceback):
     try:
         appdata = os.environ.get("APPDATA", "")
         if appdata:
-            crash_dir = Path(appdata) / "LIBS_Analysis"
+            crash_dir = Path(appdata) / "SALIBS"
             crash_dir.mkdir(parents=True, exist_ok=True)
             crash_file = crash_dir / "crash.log"
         else:
@@ -79,10 +82,10 @@ sys.excepthook = _qt_excepthook
 
 class SpectralAnalysisApp(QMainWindow):
     """
-    Main application window for Spectral Analysis Software.
+    Main application window for SALIBS (Spectral Analysis for LIBS).
 
     Features:
-    - 6-tab interface: 5 analysis steps + Analysis Summary dashboard
+    - 8-tab interface: 6 analysis steps + UPRSA + Analysis Summary dashboard
     - Parameter tuning for each step
     - Live visualization of results
     - Results tables with sorting/filtering
@@ -92,12 +95,12 @@ class SpectralAnalysisApp(QMainWindow):
         """Initialize main application window."""
         super().__init__()
 
-        self.setWindowTitle("Spectral Analysis Software  |  LIBS Analytical Pipeline")
+        self.setWindowTitle("SALIBS  |  Spectral Analysis for LIBS")
         self.setWindowIcon(get_app_icon())
         self.setGeometry(100, 100, 1440, 900)
         self._dark_mode = True   # start in dark mode
 
-        logger.info("Starting Spectral Analysis Software GUI")
+        logger.info("Starting SALIBS GUI")
 
         self.file_history = FileHistory(max_items=15)
         self.notes_panel = NotesPanel(max_lines=100)
@@ -138,8 +141,8 @@ class SpectralAnalysisApp(QMainWindow):
         self.tabs.addTab(self.step2_tab, "② Step 2: Peak Detection")
         self.tabs.addTab(self.step3_tab, "③ Step 3: Element Identification")
         self.tabs.addTab(self.step4_tab, "④ Step 4: Elemental Preferences")
-        self.tabs.addTab(self.uprsa_tab, "🔬 UPRSA: Peak Recovery")
         self.tabs.addTab(self.step5_tab, "⑤ Step 5: Validation")
+        self.tabs.addTab(self.uprsa_tab, "🔬 UPRSA: Peak Recovery")
         self.tabs.addTab(self.step6_tab, "⑥ Step 6: Model Performance")
         self.tabs.addTab(self.summary_tab, "📊 Analysis Summary")
 
@@ -401,9 +404,9 @@ class SpectralAnalysisApp(QMainWindow):
             self._theme_overlay = ThemeSwitchOverlay(self)
         self._theme_overlay.show_over(self, label)
 
-        # Defer the actual work by one event-loop cycle so the overlay is
-        # guaranteed to be painted and the spinner has time to animate.
-        QTimer.singleShot(60, self._apply_theme_work)
+        # Defer the actual work so the overlay is painted and the spinner
+        # completes several smooth frames before heavy work begins.
+        QTimer.singleShot(100, self._apply_theme_work)
 
     def _refresh_statusbar_btn_styles(self) -> None:
         """Apply theme-aware styles to the status bar About/Theme buttons."""
@@ -429,42 +432,64 @@ class SpectralAnalysisApp(QMainWindow):
     def _apply_theme_work(self):
         """Execute the stylesheet swap and per-widget apply_theme calls.
 
-        Called via QTimer.singleShot so the overlay spinner gets several
-        paint events before and during the work.
+        Pumps QApplication.processEvents() between each widget (and between
+        individual charts inside heavy widgets) so the overlay spinner keeps
+        animating smoothly.
         """
         try:
             app = QApplication.instance()
             if self._dark_mode:
                 _theme_module.set_theme("dark")
+                app.setPalette(_theme_module.get_qt_palette())
                 app.setStyleSheet(APP_STYLESHEET)
                 self._theme_btn.setText("☀  Light Mode")
                 self.statusBar.showMessage("Theme: Dark")
                 logger.info("Switched to dark theme")
             else:
                 _theme_module.set_theme("light")
+                app.setPalette(_theme_module.get_qt_palette())
                 app.setStyleSheet(LIGHT_STYLESHEET)
                 self._theme_btn.setText("🌙  Dark Mode")
                 self.statusBar.showMessage("Theme: Light")
                 logger.info("Switched to light theme")
 
-            # Propagate to each widget individually, pumping the event loop
-            # between each one so the spinner keeps rotating visibly.
-            widgets = [self.step1_tab, self.step2_tab, self.step3_tab,
-                       self.step4_tab, self.uprsa_tab, self.step5_tab,
-                       self.step6_tab, self.summary_tab]
-            for widget in widgets:
+            self._refresh_statusbar_btn_styles()
+            self.notes_panel.apply_theme()
+            QApplication.processEvents()
+
+            all_tabs = [
+                self.step1_tab, self.step2_tab, self.step3_tab,
+                self.step4_tab, self.uprsa_tab, self.step5_tab,
+                self.step6_tab, self.summary_tab,
+            ]
+            current = self.tabs.currentWidget()
+            ordered = (
+                [current] + [w for w in all_tabs if w is not current]
+                if current in all_tabs else all_tabs
+            )
+            for widget in ordered:
                 if hasattr(widget, 'apply_theme'):
                     widget.apply_theme()
                     QApplication.processEvents()
 
-            # Restyle the status bar buttons — they have inline styles that
-            # are not covered by the global stylesheet swap.
-            self._refresh_statusbar_btn_styles()
+            self._repolish_widget_tree(self)
+            QApplication.processEvents()
         finally:
             if hasattr(self, '_theme_overlay'):
                 self._theme_overlay.finish()
             if hasattr(self, '_theme_btn'):
                 self._theme_btn.setEnabled(True)
+
+    @staticmethod
+    def _repolish_widget_tree(root: QWidget) -> None:
+        """Re-polish and repaint *root* and all child QWidgets after a QSS swap."""
+        widgets = [root, *root.findChildren(QWidget)]
+        for w in widgets:
+            st = w.style()
+            if st is not None:
+                st.unpolish(w)
+                st.polish(w)
+            w.update()
 
     def _wire_subtab_loaders(self) -> None:
         """Attach signature loading overlay to inner chart sub-tabs across all steps."""
@@ -494,8 +519,8 @@ class SpectralAnalysisApp(QMainWindow):
             "Step 2: Peak Detection",
             "Step 3: Element Identification",
             "Step 4: Elemental Preferences",
-            "UPRSA: Peak Recovery",
             "Step 5: Validation",
+            "UPRSA: Peak Recovery",
             "Step 6: Model Performance",
             "Analysis Summary",
         ]
@@ -520,10 +545,18 @@ class SpectralAnalysisApp(QMainWindow):
     def _finish_tab_transition(self, index: int):
         try:
             current_widget = self.tabs.widget(index)
+            dirty = getattr(self, "_theme_dirty_tabs", None)
+            if dirty and current_widget in dirty:
+                if hasattr(current_widget, "apply_theme"):
+                    current_widget.apply_theme()
+                dirty.discard(current_widget)
+                self._repolish_widget_tree(current_widget)
             if current_widget is self.step6_tab:
                 self.step6_tab.refresh_if_not_cleared()
             elif current_widget is self.summary_tab:
                 self.summary_tab.refresh_if_not_cleared()
+            if current_widget is not None:
+                current_widget.update()
             QApplication.processEvents()
         except Exception:
             logger.exception("Error refreshing tab on switch")
@@ -538,7 +571,7 @@ def main():
         try:
             import ctypes
             ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(
-                "jfdtech.libsspectralanalysis.1.1.1"
+                "jfdtech.salibs.1.1.1"
             )
         except Exception:
             pass
@@ -546,6 +579,7 @@ def main():
     app = QApplication(sys.argv)
     app.setWindowIcon(get_app_icon())
 
+    app.setPalette(_theme_module.get_qt_palette())
     app.setStyleSheet(APP_STYLESHEET)
 
     font = QFont(FONT_FAMILY_UI)
@@ -555,6 +589,7 @@ def main():
 
     window = SpectralAnalysisApp()
     window.show()
+    apply_windows_taskbar_icon(window)
 
     logger.info("Application window displayed")
     sys.exit(app.exec())

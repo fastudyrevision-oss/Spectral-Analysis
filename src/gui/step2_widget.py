@@ -356,9 +356,11 @@ class Step2Widget(QWidget):
         else:
             self._hover_annotator.update_theme()
             self.canvas.draw()
-        # Refresh inline-styled labels & header
+        # Refresh inline-styled labels, buttons & header
         self._header.apply_theme()
         self._params_section.apply_theme()
+        from src.gui.theme import primary_button_style
+        self.process_button.setStyleSheet(primary_button_style())
         style_toolbar(self.toolbar)
 
     # ──────────────────────────────────────────────────────────────────────

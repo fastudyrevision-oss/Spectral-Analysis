@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-Custom Exception Classes for Spectral Analysis Software
+Custom Exception Classes for SALIBS
 
 Provides specific exception types for different error scenarios.
 """

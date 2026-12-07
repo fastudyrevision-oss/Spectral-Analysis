@@ -347,7 +347,11 @@ class Step4Widget(QWidget):
             self._show_placeholders()
 
         self._header.apply_theme()
+        from src.gui.theme import primary_button_style, primary_element_label_style, progress_bar_style
         self.summary_banner.setStyleSheet(summary_banner_style())
+        self.primary_element_label.setStyleSheet(primary_element_label_style())
+        self.analyze_button.setStyleSheet(primary_button_style())
+        self.progress_bar.setStyleSheet(progress_bar_style())
         style_toolbar(self.ranking_toolbar)
         style_toolbar(self.scatter_toolbar)
 

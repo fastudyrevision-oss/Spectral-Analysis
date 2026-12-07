@@ -9,7 +9,8 @@ libraries checking 'if "pyarrow" in sys.modules'.
 
 import sys
 
-# Ensure any partially-initialized pyarrow reference is removed
-if "pyarrow" in sys.modules and sys.modules["pyarrow"] is None:
-    del sys.modules["pyarrow"]
+# Ensure any partially-initialized excluded module reference is removed
+for _mod in ("pyarrow", "pytz"):
+    if _mod in sys.modules and sys.modules[_mod] is None:
+        del sys.modules[_mod]
 

@@ -483,57 +483,30 @@ QScrollBar::sub-line:vertical {{
 
         # ── Toolbar row above the table ────────────────────────────────
         toolbar = QWidget()
+        toolbar.setObjectName("TableToolbar")
         toolbar.setFixedHeight(34)
-        toolbar.setStyleSheet(f"background-color: {C_BG_RAISED}; border-bottom: 1px solid {C_BORDER};")
         tb_layout = QHBoxLayout(toolbar)
         tb_layout.setContentsMargins(8, 0, 8, 0)
         tb_layout.setSpacing(8)
 
         self._table_row_label = QLabel("— rows")
-        self._table_row_label.setStyleSheet(f"color: {C_TEXT2}; font-size: 9pt; background: transparent; border: none;")
+        self._table_row_label.setObjectName("TableRowLabel")
         tb_layout.addWidget(self._table_row_label)
 
         tb_layout.addStretch()
 
         # Copy toggle button
         self._copy_btn = QPushButton("⎘  Copy Table")
+        self._copy_btn.setObjectName("TableCopyBtn")
         self._copy_btn.setCheckable(True)
         self._copy_btn.setFixedHeight(24)
         self._copy_btn.setToolTip("Copy all rows as tab-separated values to clipboard.\nClick again to deselect.")
-        self._copy_btn.setStyleSheet(f"""
-QPushButton {{
-    background-color: {C_BG_INPUT};
-    color: {C_TEXT2};
-    border: 1px solid {C_BORDER};
-    border-radius: 4px;
-    padding: 0 10px;
-    font-size: 9pt;
-}}
-QPushButton:hover {{
-    background-color: {C_BG_RAISED};
-    color: {C_TEXT};
-    border-color: {C_ACCENT};
-}}
-QPushButton:checked {{
-    background-color: {C_ACCENT};
-    color: #ffffff;
-    border-color: {C_ACCENT};
-}}
-QPushButton:disabled {{
-    color: {C_TEXT_MUTED};
-    border-color: {C_BORDER};
-    background-color: {C_BG_BASE};
-}}
-""")
         self._copy_btn.setEnabled(False)
         self._copy_btn.clicked.connect(self._on_copy_table_clicked)
         tb_layout.addWidget(self._copy_btn)
 
         # ── Container ──────────────────────────────────────────────────
         container = QWidget()
-        # Apply the scrollbar CSS on the container, not on the table itself,
-        # so the table's stylesheet context stays clean for the delegate.
-        container.setStyleSheet(_SCROLLBAR_CSS)
         cl = QVBoxLayout(container)
         cl.setContentsMargins(0, 0, 0, 0)
         cl.setSpacing(0)
@@ -1074,6 +1047,7 @@ QPushButton:disabled {{
     def apply_theme(self) -> None:
         """Refresh all chart canvas backgrounds for the active theme."""
         chart_bg = get_chart_bg()
+        from PyQt6.QtWidgets import QApplication
         for fig, canvas in [
             (self.fig7,  self.canvas7),
             (self.fig11, self.canvas11),
@@ -1083,13 +1057,16 @@ QPushButton:disabled {{
             fig.patch.set_facecolor(chart_bg)
             canvas.setStyleSheet(f"background-color: {chart_bg};")
             canvas.draw()
+            QApplication.processEvents()
 
         # Refresh label styles for the new theme
         self._header.apply_theme()
         self.summary_banner.setStyleSheet(summary_banner_style())
         self.info_label.setStyleSheet(instruction_banner_style())
+        self.compute_button.setStyleSheet(primary_button_style())
         self.reload_button.setStyleSheet(secondary_button_style())
         self.clear_button.setStyleSheet(secondary_button_style())
+        self.progress_bar.setStyleSheet(progress_bar_style())
         if hasattr(self, "_heatmap_filter_btns"):
             pill_qss = self._heatmap_pill_style()
             for btn in self._heatmap_filter_btns.values():

@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-Input Validation for Spectral Analysis Software
+Input Validation for SALIBS
 
 Provides validation functions for all input data types.
 """

@@ -1,4 +1,4 @@
-# LIBS Spectral Analysis Software — Research Context
+# SALIBS (Spectral Analysis for LIBS) — Research Context
 > Prepared for external AI-assisted research and advanced development planning.
 > Use this document as the primary context when prompting Claude / ChatGPT for
 > improvements, new features, or research directions.
@@ -29,8 +29,8 @@ solid/liquid samples via LIBS instruments.
 SpectralAnalysisSoftware/
 ├── gui_launcher.py          ← entry point (python gui_launcher.py)
 ├── requirements.txt
-├── LIBS_Analysis.spec       ← PyInstaller one-folder build config
-├── libs_spectral_analysis_ci.iss  ← Inno Setup installer script
+├── SALIBS.spec       ← PyInstaller one-folder build config
+├── salibs_ci.iss  ← Inno Setup installer script
 │
 ├── src/
 │   ├── __init__.py          ← package-wide setup_logger, constants, exceptions
@@ -344,11 +344,11 @@ Steps:
 2. Python 3.13, pip cache keyed on `requirements.txt`
 3. `pip install -r requirements.txt pyinstaller reportlab`
 4. PyInstaller cache (keyed on spec + source hash) — reduces analysis phase ~8 min → ~2 min on hit
-5. `pyinstaller LIBS_Analysis.spec`
+5. `pyinstaller SALIBS.spec`
 6. Verify `.exe` exists
 7. Install Inno Setup 6 via Chocolatey (cached)
-8. `iscc libs_spectral_analysis_ci.iss` → `installer/*.exe`
-9. Create portable `LIBS_Analysis_Portable.zip`
+8. `iscc salibs_ci.iss` → `installer/*.exe`
+9. Create portable `SALIBS_Portable.zip`
 10. Upload installer + ZIP as artifacts (30-day retention)
 11. On tag or manual: create GitHub Release with both files
 

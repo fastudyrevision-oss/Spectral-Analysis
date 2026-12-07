@@ -75,28 +75,33 @@ def _app_root() -> Path:
         exe_dir = Path(sys.executable).parent
 
         # ── 1. Registry (installer sets this) ────────────────────────────
-        try:
-            import winreg
-            access_mask = winreg.KEY_READ | getattr(winreg, "KEY_WOW64_64KEY", 0)
-            key = winreg.OpenKey(
-                winreg.HKEY_LOCAL_MACHINE,
-                r"Software\JFD Tech\LIBS Spectral Analysis",
-                0,
-                access_mask,
-            )
-            db_path_str, _ = winreg.QueryValueEx(key, "DatabasePath")
-            winreg.CloseKey(key)
-            db_path = Path(db_path_str)
-            if db_path.exists():
-                return db_path.parent   # DatabasePath IS the NIST database dir
-        except Exception:
-            pass   # registry key absent (portable build or first run)
+        for reg_subkey in (
+            r"Software\JFD Tech\SALIBS",
+            r"Software\JFD Tech\LIBS Spectral Analysis",
+        ):
+            try:
+                import winreg
+                access_mask = winreg.KEY_READ | getattr(winreg, "KEY_WOW64_64KEY", 0)
+                key = winreg.OpenKey(
+                    winreg.HKEY_LOCAL_MACHINE,
+                    reg_subkey,
+                    0,
+                    access_mask,
+                )
+                db_path_str, _ = winreg.QueryValueEx(key, "DatabasePath")
+                winreg.CloseKey(key)
+                db_path = Path(db_path_str)
+                if db_path.exists():
+                    return db_path.parent   # DatabasePath IS the NIST database dir
+            except Exception:
+                pass   # registry key absent (portable build or first run)
 
         # ── 2. ProgramData (standard installer layout) ────────────────────
         prog_data = Path(os.environ.get("PROGRAMDATA", r"C:\ProgramData"))
-        installed_root = prog_data / "LIBS_Analysis"
-        if (installed_root / "NIST database").exists():
-            return installed_root
+        for app_dir in ("SALIBS", "LIBS_Analysis"):
+            installed_root = prog_data / app_dir
+            if (installed_root / "NIST database").exists():
+                return installed_root
 
         # ── 3. _internal subfolder (PyInstaller 6.x one-folder layout) ───
         internal_dir = exe_dir / "_internal"
@@ -125,7 +130,7 @@ def _cache_dir() -> Path:
     if getattr(sys, "frozen", False):
         appdata = os.environ.get("APPDATA")
         if appdata:
-            cache_home = Path(appdata) / "LIBS_Analysis"
+            cache_home = Path(appdata) / "SALIBS"
             cache_home.mkdir(parents=True, exist_ok=True)
             return cache_home
     # Development — write cache next to the source database folder

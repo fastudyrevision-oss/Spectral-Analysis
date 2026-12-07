@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-Logging Configuration for Spectral Analysis Software
+Logging Configuration for SALIBS
 
 Sets up logging with both file and console output.
 """
@@ -17,15 +17,15 @@ def _writable_log_path() -> str:
     """
     Return a writable path for the log file.
 
-    - Frozen (installed exe) → %APPDATA%\\LIBS_Analysis\\spectral_analysis.log
+    - Frozen (installed exe) → %APPDATA%\\SALIBS\\salibs.log
     - Development            → log file beside the launcher (current behaviour)
     """
     if getattr(sys, "frozen", False):
         appdata = os.environ.get("APPDATA", "")
         if appdata:
-            log_dir = Path(appdata) / "LIBS_Analysis"
+            log_dir = Path(appdata) / "SALIBS"
             log_dir.mkdir(parents=True, exist_ok=True)
-            return str(log_dir / "spectral_analysis.log")
+            return str(log_dir / "salibs.log")
     return LOGGING_CONFIG["LOG_FILE"]  # relative — fine for dev
 
 

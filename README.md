@@ -1,4 +1,4 @@
-# LIBS Spectral Analysis Software
+# SALIBS — Spectral Analysis for LIBS
 
 A desktop scientific application for end-to-end processing and interpretation of **Laser-Induced Breakdown Spectroscopy (LIBS)** data.
 
@@ -29,8 +29,8 @@ Results from each step are **automatically passed to the next step** in memory �
 
 ### Standalone EXE (Windows, no Python required)
 
-Download the latest `LIBS_Spectral_Analysis_Setup_*.exe` from the [GitHub Releases](../../releases) page and run it as Administrator.  
-A portable ZIP (`LIBS_Analysis_Portable.zip`) is also available — extract and double-click `LIBS_Analysis.exe`.
+Download the latest `SALIBS_Setup_*.exe` from the [GitHub Releases](../../releases) page and run it as Administrator.  
+A portable ZIP (`SALIBS_Portable.zip`) is also available — extract and double-click `SALIBS.exe`.
 
 ### From Source
 
@@ -145,7 +145,7 @@ Step 1's output CSV adds `Smoothed_SG`, `Baseline_ALS`, and `Corrected` columns.
 SpectralAnalysisSoftware/
 ├── gui_launcher.py          ← Entry point
 ├── requirements.txt
-├── LIBS_Analysis.spec       ← PyInstaller build config
+├── SALIBS.spec              ← PyInstaller build config
 │
 ├── src/
 │   ├── config.py            ← All algorithm parameters (edit here to tune)
@@ -200,8 +200,8 @@ pytest -m "not slow and not integration"
 
 ```bash
 pip install pyinstaller
-pyinstaller LIBS_Analysis.spec --clean
-# Output: dist/LIBS_Analysis/LIBS_Analysis.exe
+pyinstaller SALIBS.spec --clean
+# Output: dist/SALIBS/SALIBS.exe
 ```
 
 ---

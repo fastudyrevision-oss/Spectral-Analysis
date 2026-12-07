@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-ChartEngine — Spectral Analysis Software
+ChartEngine — SALIBS
 src/gui/charts.py
 
 Stateless chart rendering functions for Step 4 (Elemental Preferences),
@@ -402,6 +402,7 @@ class ChartEngine:
             # Draw bars
             bars_drawn = []
             counts = []
+            hover_bars = []
             for i in range(len(TIER_BINS) - 1):
                 lo, hi = TIER_BINS[i], TIER_BINS[i + 1]
                 if i == len(TIER_BINS) - 2:
@@ -417,12 +418,12 @@ class ChartEngine:
                              edgecolor=C_BORDER_SUBTLE,
                              linewidth=0.6,
                              align="center")
-                bars_drawn.append((bar, count, i, mid))
+                bars_drawn.append((bar, count, i, mid, width))
 
             y_max = max(counts) if counts else 1
 
             # Annotate each bar: tier label on top, then wavelengths inside
-            for bar_container, count, tier_idx, mid in bars_drawn:
+            for bar_container, count, tier_idx, mid, width in bars_drawn:
                 if count == 0:
                     continue
 
@@ -438,8 +439,9 @@ class ChartEngine:
                     wls_sorted = sorted(wls)
                     max_show = 8
                     wl_lines = [f"{w:.1f}" for w in wls_sorted[:max_show]]
-                    if len(wls) > max_show:
-                        wl_lines.append(f"+{len(wls) - max_show} more")
+                    hidden_wls = wls_sorted[max_show:]
+                    if hidden_wls:
+                        wl_lines.append(f"+{len(hidden_wls)} more")
                     wl_text = "\n".join(wl_lines)
                     # Place text in the middle of the bar
                     text_y = count / 2.0
@@ -450,6 +452,20 @@ class ChartEngine:
                             fontweight="bold",
                             alpha=0.95,
                             linespacing=1.4)
+
+                    hover_bars.append({
+                        "x0": mid - width / 2.0,
+                        "x1": mid + width / 2.0,
+                        "y0": 0.0,
+                        "y1": float(count),
+                        "tier_label": TIER_LABELS[tier_idx].replace("\n", " "),
+                        "tier_color": TIER_COLOURS[tier_idx],
+                        "count": count,
+                        "all_wls": wls_sorted,
+                        "hidden_wls": hidden_wls,
+                    })
+
+            ax._vc_hover_bars = hover_bars
 
             ax.set_title("Validation Coefficient Distribution", color=get_chart_text(),
                          fontsize=12, fontweight="bold")               # was 10
@@ -471,6 +487,7 @@ class ChartEngine:
         except Exception:
             logger.exception("render_vc_histogram failed")
             ax.clear()
+            ax._vc_hover_bars = []
             ChartEngine._show_placeholder(ax, "Chart unavailable")
             ChartEngine.apply_dark_style(fig, ax)
 
