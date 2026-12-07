@@ -999,6 +999,181 @@ class VCHistogramHoverHelper:
             self._popup.show()
 
 
+class ScatterHoverHelper:
+    """Floating themed popover showing element + coordinates on scatter dot hover.
+
+    Supports both single-dot and multi-dot overlap at the cursor position,
+    uses pixel-space hit-testing (respecting zoom/pan), and causes zero
+    Matplotlib redraws.
+    """
+
+    def __init__(self, canvas, toolbar=None, radius_px: float = 10.0) -> None:
+        from PyQt6.QtWidgets import QFrame
+        self.canvas = canvas
+        self.toolbar = toolbar
+        self.radius_px = radius_px
+        self._active_key: tuple | None = None
+        self._current_border_color: str | None = None
+
+        self._popup = QFrame(
+            canvas,
+            Qt.WindowType.ToolTip | Qt.WindowType.FramelessWindowHint,
+        )
+        self._popup.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
+        self._popup.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        popup_layout = QVBoxLayout(self._popup)
+        popup_layout.setContentsMargins(10, 8, 10, 8)
+        popup_layout.setSpacing(4)
+
+        self._header_lbl = QLabel()
+        self._header_lbl.setTextFormat(Qt.TextFormat.RichText)
+        popup_layout.addWidget(self._header_lbl)
+
+        self._body_lbl = QLabel()
+        self._body_lbl.setTextFormat(Qt.TextFormat.RichText)
+        popup_layout.addWidget(self._body_lbl)
+
+        self._popup.hide()
+        self.update_theme()
+
+        self._cid_motion = canvas.mpl_connect("motion_notify_event", self._on_motion)
+        self._cid_leave = canvas.mpl_connect("axes_leave_event", self._on_leave)
+
+    def update_theme(self) -> None:
+        """Apply active Dark/Light theme styling to the hover popover."""
+        from src.gui.theme import (
+            get_chart_axes_bg, get_chart_text, get_chart_text2,
+            get_chart_border, FONT_FAMILY_MONO,
+        )
+        bg = get_chart_axes_bg()
+        text = get_chart_text()
+        text2 = get_chart_text2()
+        border = self._current_border_color or get_chart_border()
+        self._popup.setStyleSheet(
+            f"QFrame {{ background-color: {bg}; border: 1.5px solid {border}; border-radius: 6px; }}"
+        )
+        self._header_lbl.setStyleSheet(
+            f"color: {text}; font-size: 9pt; font-weight: 700; background: transparent; border: none;"
+        )
+        self._body_lbl.setStyleSheet(
+            f"color: {text2}; font-family: '{FONT_FAMILY_MONO}', Consolas, monospace; "
+            f"font-size: 9pt; background: transparent; border: none;"
+        )
+
+    def hide_popup(self) -> None:
+        """Hide the popover and reset hover state."""
+        self._active_key = None
+        if self._popup.isVisible():
+            self._popup.hide()
+
+    def _on_leave(self, _event) -> None:
+        self.hide_popup()
+
+    @staticmethod
+    def _fmt_score(val: float) -> str:
+        av = abs(val)
+        if av >= 1e4 or (0 < av < 1e-2):
+            return f"{val:.3e}"
+        return f"{val:,.2f}"
+
+    def _on_motion(self, event) -> None:
+        if self.toolbar is not None and getattr(self.toolbar, "mode", ""):
+            self.hide_popup()
+            return
+
+        ax = getattr(event, "inaxes", None)
+        if ax is None or event.x is None or event.y is None:
+            self.hide_popup()
+            return
+
+        pts = getattr(ax, "_scatter_hover_points", None)
+        if not pts:
+            self.hide_popup()
+            return
+
+        xlim = ax.get_xlim()
+        ylim = ax.get_ylim()
+        visible = [
+            p for p in pts
+            if xlim[0] <= p[0] <= xlim[1] and ylim[0] <= p[1] <= ylim[1]
+        ]
+        if not visible:
+            self.hide_popup()
+            return
+
+        coords = np.array([(p[0], p[1]) for p in visible], dtype=float)
+        px_coords = ax.transData.transform(coords)
+        dists = np.hypot(px_coords[:, 0] - event.x, px_coords[:, 1] - event.y)
+
+        hit_indices = np.where(dists <= self.radius_px)[0]
+        if len(hit_indices) == 0:
+            self.hide_popup()
+            return
+
+        # Sort hits by pixel distance ascending, then score descending
+        hits = sorted(
+            [(float(dists[i]), visible[i]) for i in hit_indices],
+            key=lambda item: (item[0], -item[1][1]),
+        )
+        matched = [h[1] for h in hits]
+
+        key = tuple((m[2], round(m[0], 4), m[1]) for m in matched[:10]) + (len(matched),)
+        if key != self._active_key:
+            self._active_key = key
+            self._current_border_color = matched[0][3]
+
+            if len(matched) == 1:
+                wl_v, sc_v, elem, col = matched[0]
+                self._header_lbl.setText(
+                    f"<span style='color:{col};'>●</span> &nbsp;{elem}"
+                )
+                self._body_lbl.setText(
+                    f"&lambda; = {wl_v:.3f} nm<br>"
+                    f"Score = {self._fmt_score(sc_v)}"
+                )
+            else:
+                max_rows = 10
+                shown = matched[:max_rows]
+                self._header_lbl.setText(
+                    f"{len(matched)} matches at cursor"
+                )
+                lines = []
+                for wl_v, sc_v, elem, col in shown:
+                    lines.append(
+                        f"<span style='color:{col};'>●</span> "
+                        f"<b>{elem}</b> &nbsp; {wl_v:.2f} nm &nbsp;|&nbsp; {self._fmt_score(sc_v)}"
+                    )
+                if len(matched) > max_rows:
+                    lines.append(f"<i>+{len(matched) - max_rows} more…</i>")
+                self._body_lbl.setText("<br>".join(lines))
+
+            self.update_theme()
+            self._popup.adjustSize()
+
+        from PyQt6.QtGui import QCursor
+        cursor_pos = QCursor.pos()
+        screen = QApplication.screenAt(cursor_pos) or QApplication.primaryScreen()
+        avail = screen.availableGeometry() if screen else None
+
+        pw = self._popup.width()
+        ph = self._popup.height()
+        px = cursor_pos.x() + 14
+        py = cursor_pos.y() + 14
+        if avail is not None:
+            if px + pw > avail.right() - 8:
+                px = cursor_pos.x() - pw - 14
+            if px < avail.left() + 8:
+                px = avail.left() + 8
+            if py + ph > avail.bottom() - 8:
+                py = cursor_pos.y() - ph - 14
+            if py < avail.top() + 8:
+                py = avail.top() + 8
+
+        self._popup.move(px, py)
+        if not self._popup.isVisible():
+            self._popup.show()
+
+
 class FileSelector(QWidget):
     """
     File selection widget with label.

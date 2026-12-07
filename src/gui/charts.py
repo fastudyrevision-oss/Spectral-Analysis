@@ -64,11 +64,57 @@ STAGE_KEYS: list[str] = [
     "stage5_confirmed",
 ]
 
-_MPL_EXTRA = [
-    "#1f77b4", "#ff7f0e", "#2ca02c", "#d62728",
-    "#9467bd", "#8c564b", "#e377c2", "#7f7f7f",
-    "#bcbd22", "#17becf",
+_DISTINCT_PALETTE = [
+    "#3FA9F5",  # sky blue
+    "#3DDC97",  # emerald teal
+    "#F4B942",  # amber gold
+    "#E85D75",  # coral red
+    "#A78BFA",  # soft violet
+    "#FB923C",  # tangerine
+    "#22D3EE",  # cyan
+    "#F472B6",  # pink
+    "#A3E635",  # lime green
+    "#FACC15",  # yellow
+    "#818CF8",  # indigo
+    "#2DD4BF",  # turquoise
+    "#FB7185",  # rose
+    "#34D399",  # mint
+    "#60A5FA",  # cornflower
+    "#C084FC",  # purple
+    "#FBBF24",  # marigold
+    "#4ADE80",  # green
+    "#38BDF8",  # azure
+    "#E879F9",  # magenta
+    "#FCA5A5",  # salmon
+    "#6EE7B7",  # seafoam
+    "#93C5FD",  # periwinkle
+    "#FDBA74",  # peach
 ]
+
+
+def _generate_distinct_colours(n: int) -> list[str]:
+    """Return *n* visually distinct hex colours without repeating."""
+    import colorsys
+
+    if n <= 0:
+        return []
+    if n <= len(_DISTINCT_PALETTE):
+        return list(_DISTINCT_PALETTE[:n])
+
+    colours = list(_DISTINCT_PALETTE)
+    used = {c.upper() for c in colours}
+    idx = 0
+    while len(colours) < n:
+        hue = ((idx * 0.618033988749895) + 0.07) % 1.0
+        sat = 0.72 if (idx % 2 == 0) else 0.58
+        val = 0.92 if (idx % 3 != 0) else 0.80
+        r, g, b = colorsys.hsv_to_rgb(hue, sat, val)
+        hex_c = f"#{int(r * 255):02X}{int(g * 255):02X}{int(b * 255):02X}"
+        if hex_c not in used:
+            used.add(hex_c)
+            colours.append(hex_c)
+        idx += 1
+    return colours
 
 
 # ---------------------------------------------------------------------------
@@ -76,16 +122,9 @@ _MPL_EXTRA = [
 # ---------------------------------------------------------------------------
 
 def _element_colours(elements: list[str]) -> dict[str, str]:
-    """Return a {element: hex_colour} dict, cycling ACCENT_CYCLE then _MPL_EXTRA."""
-    result = {}
-    extra = 0
-    for i, elem in enumerate(elements):
-        if i < len(ACCENT_CYCLE):
-            result[elem] = ACCENT_CYCLE[i]
-        else:
-            result[elem] = _MPL_EXTRA[extra % len(_MPL_EXTRA)]
-            extra += 1
-    return result
+    """Return a {element: hex_colour} dict with a unique colour per element."""
+    colours = _generate_distinct_colours(len(elements))
+    return dict(zip(elements, colours))
 
 
 def _compute_legend_layout(n_items: int) -> tuple[int, float]:
@@ -162,8 +201,8 @@ class ChartEngine:
 
     @staticmethod
     def get_bar_colours(n: int) -> list[str]:
-        """Return n colours cycling through ACCENT_CYCLE."""
-        return [ACCENT_CYCLE[i % len(ACCENT_CYCLE)] for i in range(n)]
+        """Return *n* distinct colours for bars without repeating."""
+        return _generate_distinct_colours(n)
 
     @staticmethod
     def classify_vc(vc) -> tuple[str, str, str]:
@@ -244,7 +283,8 @@ class ChartEngine:
             wins      = df_plot["Wins"].tolist()
 
             n = len(df_plot)
-            colours = [ACCENT_CYCLE[(n - 1 - i) % len(ACCENT_CYCLE)] for i in range(n)]
+            distinct = _generate_distinct_colours(n)
+            colours = [distinct[n - 1 - i] for i in range(n)]
 
             bars  = ax.barh(elements, wins, color=colours, edgecolor="none",
                             height=0.65)
@@ -648,13 +688,19 @@ class ChartEngine:
                 by_elem[m.element].append(m)
 
             colour_map = _element_colours(sorted(by_elem))
+            hover_points = []
 
             for elem, pts in sorted(by_elem.items()):
                 wls    = [m.observed_wl for m in pts]
                 scores = [m.score for m in pts]
+                col    = colour_map[elem]
                 ax.scatter(wls, scores, label=elem,
-                           color=colour_map[elem],
+                           color=col,
                            s=35, alpha=0.85, edgecolors="none")
+                for wl_v, sc_v in zip(wls, scores):
+                    hover_points.append((float(wl_v), float(sc_v), str(elem), col))
+
+            ax._scatter_hover_points = hover_points
 
             ax.set_xlabel("Wavelength (nm)", color=get_chart_text())
             ax.set_ylabel("Match Score", color=get_chart_text())
@@ -684,6 +730,7 @@ class ChartEngine:
         except Exception:
             logger.exception("render_match_score_scatter failed")
             ax.clear()
+            ax._scatter_hover_points = []
             ChartEngine._show_placeholder(ax, "Chart unavailable")
             ChartEngine.apply_dark_style(fig, ax)
 

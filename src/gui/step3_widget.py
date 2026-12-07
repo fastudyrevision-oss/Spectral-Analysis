@@ -42,6 +42,7 @@ from src.io.data_models import NISTMatch
 from src.gui.gui_utils import (
     HighDpiToolbar as NavigationToolbar2QT,
     style_toolbar,
+    ScatterHoverHelper,
     ParameterControl, WorkerThread, FileHistory, RecentFilesButton,
     show_error, show_info,
     make_table_toolbar, on_copy_table_clicked,
@@ -588,6 +589,7 @@ class Step3Widget(QWidget):
         self.score_canvas = FigureCanvasQTAgg(self.score_fig)
         self.score_canvas.setStyleSheet(f"background-color: {chart_bg};")
         self.score_toolbar = NavigationToolbar2QT(self.score_canvas)
+        self._score_hover = ScatterHoverHelper(self.score_canvas, toolbar=self.score_toolbar)
         score_w = QWidget()
         sl = QVBoxLayout(score_w)
         sl.setContentsMargins(0, 0, 0, 0); sl.setSpacing(2)
@@ -928,6 +930,8 @@ class Step3Widget(QWidget):
     # ── Theme ─────────────────────────────────────────────────────────────────
 
     def _show_placeholders(self):
+        if hasattr(self, "_score_hover"):
+            self._score_hover.hide_popup()
         chart_bg = get_chart_bg()
         for fig, canvas, msg in [
             (self.freq_fig, self.freq_canvas, "No data — run Element Identification"),
@@ -959,6 +963,8 @@ class Step3Widget(QWidget):
         self.reset_button.setStyleSheet(secondary_button_style())
         style_toolbar(self.freq_toolbar)
         style_toolbar(self.score_toolbar)
+        if hasattr(self, "_score_hover"):
+            self._score_hover.update_theme()
 
     # ── Matching ──────────────────────────────────────────────────────────────
 
