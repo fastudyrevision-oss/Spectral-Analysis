@@ -12,7 +12,7 @@ from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QLabel, QGroupBox,
     QTableWidget, QTableWidgetItem, QHeaderView, QTabWidget,
-    QSplitter, QScrollArea, QFileDialog
+    QSplitter, QScrollArea, QSizePolicy, QFileDialog
 )
 from PyQt6.QtGui import QFont
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
@@ -137,6 +137,10 @@ class Step2Widget(QWidget):
             f"font-size: 9pt; font-style: italic; color: {C_TEXT_MUTED}; "
             f"border: 1px solid #3A4055; border-radius: 4px; padding: 3px 6px;")
         self._spec_path_label.setWordWrap(False)
+        self._spec_path_label.setMinimumWidth(0)
+        self._spec_path_label.setSizePolicy(
+            QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred
+        )
         path_row.addWidget(self._spec_path_label, stretch=1)
         browse_btn = QPushButton("Browse")
         browse_btn.setFixedWidth(75)

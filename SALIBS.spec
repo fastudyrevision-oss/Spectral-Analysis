@@ -111,8 +111,9 @@ a = Analysis(
     hooksconfig={},
     runtime_hooks=['rthook_pyarrow.py'],
     excludes=[
-        # Fix AttributeError: module 'pyarrow' has no attribute '__version__'
+        # Fix AttributeError / ImportError: module has no attribute '__version__'
         'pyarrow',
+        'zstandard',
         # Exclude massive machine learning / deep learning packages
         'torch', 'torchvision', 'torchaudio',
         'transformers', 'tokenizers', 'safetensors', 'sentence_transformers',

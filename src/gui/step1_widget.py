@@ -132,6 +132,10 @@ class Step1Widget(QWidget):
             f"font-size: 9pt; font-style: italic; color: {C_TEXT_MUTED}; "
             f"border: 1px solid #3A4055; border-radius: 4px; padding: 3px 6px;")
         self._spec_path_label.setWordWrap(False)
+        self._spec_path_label.setMinimumWidth(0)
+        self._spec_path_label.setSizePolicy(
+            QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred
+        )
         path_row.addWidget(self._spec_path_label, stretch=1)
         browse_btn = QPushButton("Browse")
         browse_btn.setFixedWidth(75)
