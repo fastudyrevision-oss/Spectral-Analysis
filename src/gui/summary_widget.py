@@ -32,6 +32,7 @@ from src.gui.gui_utils import (
     HighDpiToolbar as NavigationToolbar2QT,
     make_table_toolbar, on_copy_table_clicked, ForegroundDelegate,
     VCHistogramHoverHelper,
+    ScatterHoverHelper,
 )
 import src.gui.theme as _theme
 from src.gui.theme import (
@@ -392,6 +393,7 @@ class SummaryWidget(QWidget):
         s4_row = QHBoxLayout()
         s4_row.setSpacing(10)
         s4_row.addWidget(self._wrap_canvas(self._rank_canvas, "Element Ranking"))
+        self._scatter_hover = ScatterHoverHelper(self._scatter_canvas)
         s4_row.addWidget(self._wrap_canvas(self._scatter_canvas, "Emission Line Scores"))
 
         self._rank_table = self._make_small_table(
@@ -582,6 +584,8 @@ class SummaryWidget(QWidget):
         # Re-render all charts with updated theme colors
         if hasattr(self, "_vc_hover"):
             self._vc_hover.update_theme()
+        if hasattr(self, "_scatter_hover"):
+            self._scatter_hover.update_theme()
         self.refresh()
 
     # ──────────────────────────────────────────────────────────────────────
@@ -591,6 +595,8 @@ class SummaryWidget(QWidget):
     def _show_all_placeholders(self):
         if hasattr(self, "_vc_hover"):
             self._vc_hover.hide_popup()
+        if hasattr(self, "_scatter_hover"):
+            self._scatter_hover.hide_popup()
         for fig, canvas in [
             (self._funnel_fig,  self._funnel_canvas),
             (self._metrics_fig, self._metrics_canvas),

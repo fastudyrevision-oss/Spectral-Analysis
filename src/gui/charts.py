@@ -330,6 +330,7 @@ class ChartEngine:
 
             elements   = list(winner_lines_df["Winning_Element"].unique())
             colour_map = _element_colours(elements)
+            hover_points = []
 
             has_comp = "Num_Competitors" in winner_lines_df.columns
 
@@ -347,16 +348,23 @@ class ChartEngine:
                 else:
                     sizes = 40
 
+                col = colour_map[elem]
+                wls = valid["Observed_Wavelength"].tolist()
+                scores = valid["Confidence_Score"].tolist()
                 ax.scatter(
-                    valid["Observed_Wavelength"],
-                    valid["Confidence_Score"],
+                    wls,
+                    scores,
                     label=elem,
-                    color=colour_map[elem],
+                    color=col,
                     s=sizes,
                     alpha=0.78,
                     edgecolors="none",
                     zorder=3,
                 )
+                for wl_v, sc_v in zip(wls, scores):
+                    hover_points.append((float(wl_v), float(sc_v), str(elem), col))
+
+            ax._scatter_hover_points = hover_points
 
             # Log scale for the wide score range
             try:
@@ -393,6 +401,7 @@ class ChartEngine:
         except Exception:
             logger.exception("render_score_scatter failed")
             ax.clear()
+            ax._scatter_hover_points = []
             ChartEngine._show_placeholder(ax, "Chart unavailable")
             ChartEngine.apply_dark_style(fig, ax)
 

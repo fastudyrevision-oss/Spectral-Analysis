@@ -29,6 +29,7 @@ from src.gui.gui_utils import (
     show_error, show_info,
     make_table_toolbar, on_copy_table_clicked,
     StepHeaderWithInstructions,
+    ScatterHoverHelper,
 )
 from src.gui.theme import (
     primary_button_style, instruction_banner_style, step_title_font,
@@ -235,6 +236,7 @@ class Step4Widget(QWidget):
         self.scatter_canvas = FigureCanvasQTAgg(self.scatter_fig)
         self.scatter_canvas.setStyleSheet(f"background-color: {chart_bg};")
         self.scatter_toolbar = NavigationToolbar2QT(self.scatter_canvas)
+        self._scatter_hover = ScatterHoverHelper(self.scatter_canvas, toolbar=self.scatter_toolbar)
 
         scatter_container = QWidget()
         scl = QVBoxLayout(scatter_container)
@@ -319,6 +321,8 @@ class Step4Widget(QWidget):
     # ──────────────────────────────────────────────────────────────────────
 
     def _show_placeholders(self):
+        if hasattr(self, "_scatter_hover"):
+            self._scatter_hover.hide_popup()
         chart_bg = get_chart_bg()
         for fig, canvas, msg in [
             (self.ranking_fig, self.ranking_canvas, "No data — run Elemental Preferences"),
@@ -354,6 +358,8 @@ class Step4Widget(QWidget):
         self.progress_bar.setStyleSheet(progress_bar_style())
         style_toolbar(self.ranking_toolbar)
         style_toolbar(self.scatter_toolbar)
+        if hasattr(self, "_scatter_hover"):
+            self._scatter_hover.update_theme()
 
     # ──────────────────────────────────────────────────────────────────────
     # Event handlers
