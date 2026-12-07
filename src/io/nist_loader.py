@@ -284,10 +284,11 @@ class NISTDatabaseLoader:
             self._build_cache()
 
     def _cache_is_fresh(self) -> bool:
-        """True if the cache DB exists and is newer than all source files."""
+        """True if the cache DB exists, has rows when sources exist, and is newer than all source files."""
         if not self._cache_path.exists():
             return False
         cache_mtime = self._cache_path.stat().st_mtime
+        has_sources = False
         for folder in (self._neutral_dir, self._ionic_dir):
             if not folder.exists():
                 continue
@@ -295,8 +296,18 @@ class NISTDatabaseLoader:
                 if fp.suffix.lower() in (".csv", ".xlsx") or \
                    fp.name.lower().endswith(".csv.xlsx") or \
                    fp.name.lower().endswith(".scv.xlsx"):
+                    has_sources = True
                     if fp.stat().st_mtime > cache_mtime:
                         return False
+        if has_sources:
+            try:
+                conn = sqlite3.connect(str(self._cache_path))
+                row_count = conn.execute("SELECT COUNT(*) FROM nist_lines").fetchone()[0]
+                conn.close()
+                if row_count == 0:
+                    return False
+            except Exception:
+                return False
         return True
 
     def _build_cache(self):
