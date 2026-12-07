@@ -328,7 +328,11 @@ class ChartEngine:
                 ChartEngine.apply_dark_style(fig, ax)
                 return
 
-            elements   = list(winner_lines_df["Winning_Element"].unique())
+            elements = [
+                str(e).strip()
+                for e in winner_lines_df["Winning_Element"].dropna().unique().tolist()
+                if str(e).strip() and str(e).strip().lower() not in ("nan", "none", "—")
+            ]
             colour_map = _element_colours(elements)
             hover_points = []
 
@@ -694,7 +698,7 @@ class ChartEngine:
 
             by_elem: dict = defaultdict(list)
             for m in identified:
-                by_elem[m.element].append(m)
+                by_elem[str(m.element).strip()].append(m)
 
             colour_map = _element_colours(sorted(by_elem))
             hover_points = []

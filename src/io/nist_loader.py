@@ -223,7 +223,14 @@ class NISTDatabaseLoader:
             'neutral', 'ionic', or 'both'
         """
         df = self._get_raw(line_type)
-        return sorted(df["Element"].unique().tolist())
+        if df.empty or "Element" not in df.columns:
+            return []
+        elems = {
+            str(e).strip()
+            for e in df["Element"].dropna().unique().tolist()
+            if str(e).strip() and str(e).strip().lower() not in ("nan", "none")
+        }
+        return sorted(elems)
 
     def get_neutral(self) -> pd.DataFrame:
         """Return all neutral lines as a standardised DataFrame."""
@@ -380,10 +387,18 @@ class NISTDatabaseLoader:
             self._ionic_df   = pd.read_sql("SELECT * FROM ionic",   con)
             con.close()
 
-            # Drop internal column if present
+            # Ensure Element column never retains NaN/float values from older caches
             for df in (self._neutral_df, self._ionic_df):
                 if "_line_type" in df.columns:
                     df.drop(columns=["_line_type"], inplace=True)
+                if "Element" in df.columns and not df.empty:
+                    df.dropna(subset=["Element"], inplace=True)
+                    df["Element"] = df["Element"].astype(str).str.strip()
+                    df.drop(
+                        df[df["Element"].str.lower().isin(["", "nan", "none", "<na>"])].index,
+                        inplace=True,
+                    )
+                    df.reset_index(drop=True, inplace=True)
 
             logger.info(
                 f"Cache loaded: neutral={len(self._neutral_df):,} rows, "
@@ -460,10 +475,15 @@ class NISTDatabaseLoader:
         df["Aki"] = df["Aki"].fillna(np.nan).astype(np.float64)
         df["relative_intensity"] = df["relative_intensity"].fillna(np.nan).astype(np.float64)
 
-        # Normalise element: replace 'nan' / empty strings with inferred name
-        bad_elem = df["Element"].isin(["nan", "None", "", "NaN"])
+        # Normalise element: replace NaN / 'nan' / empty strings with inferred name
+        elem_str = df["Element"].astype(str).str.strip()
+        bad_elem = df["Element"].isna() | elem_str.str.lower().isin(["nan", "none", "<na>", ""])
         if bad_elem.any():
-            df.loc[bad_elem, "Element"] = _infer_element_from_stem(fp.stem)
+            inferred = _infer_element_from_stem(fp.stem)
+            if inferred:
+                df.loc[bad_elem, "Element"] = inferred
+            else:
+                df = df.loc[~bad_elem].copy()
 
         return df[["Element", "Wavelength", "Aki", "relative_intensity"]]
 

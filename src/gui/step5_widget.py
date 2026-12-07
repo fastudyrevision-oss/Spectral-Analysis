@@ -1511,7 +1511,7 @@ class Step5Widget(QWidget):
 
             self._update_ref_sel_summary()
 
-            elems_str = ", ".join(sorted(element_lines.keys()))
+            elems_str = ", ".join(sorted(str(k) for k in element_lines.keys()))
             self.summary_banner.setText(
                 f"Loaded <b>{len(self.target_wavelengths)}</b> lines for: <b>{elems_str}</b> — "
                 f"{matched_count} reference files matched."

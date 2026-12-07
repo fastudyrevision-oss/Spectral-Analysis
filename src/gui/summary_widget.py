@@ -1318,7 +1318,7 @@ class SummaryWidget(QWidget):
                 if identified:
                     conc_parts.append(
                         f"  • {len(identified)} element(s) identified: "
-                        + ", ".join(sorted(identified)) + ".")
+                        + ", ".join(sorted(str(e) for e in identified)) + ".")
                 if primary and primary != "—":
                     conc_parts.append(
                         f"  • Primary element by competition analysis: {primary}.")
@@ -1360,7 +1360,7 @@ class SummaryWidget(QWidget):
             if identified:
                 parts.append(
                     f"• <b>{len(identified)}</b> element(s) identified: "
-                    + ", ".join(sorted(identified)) + "."
+                    + ", ".join(sorted(str(e) for e in identified)) + "."
                 )
         results4 = getattr(self._s4, 'analysis_results', None)
         if results4:

@@ -126,7 +126,10 @@ class _ElementChecklist(QWidget):
 
     def populate(self, elements: List[str]):
         """Replace the element list (clears any existing selection)."""
-        self._all_elements = sorted(elements)
+        self._all_elements = sorted(
+            str(e).strip() for e in elements
+            if e is not None and str(e).strip() and str(e).strip().lower() not in ("nan", "none")
+        )
         self._rebuild_list(self._all_elements)
 
     def selected_elements(self) -> List[str]:
@@ -822,7 +825,7 @@ class Step3Widget(QWidget):
 
         # Rebuild the list widget
         self._sel_list_widget.clear()
-        for el, tag in sorted(entries, key=lambda x: x[0]):
+        for el, tag in sorted(entries, key=lambda x: str(x[0])):
             tag_colour = {
                 "I":    "#3FA9F5",   # blue  — neutral
                 "II":   "#3DDC97",   # teal  — ionic
