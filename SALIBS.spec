@@ -71,6 +71,7 @@ a = Analysis(
         'PyQt6.sip',
         # pandas & openpyxl (for reading/writing Excel in NIST loader)
         'pytz',
+        'zstandard',
         'pandas._libs.tslibs.np_datetime',
         'pandas._libs.tslibs.nattype',
         'pandas._libs.tslibs.timedeltas',
@@ -113,7 +114,6 @@ a = Analysis(
     excludes=[
         # Fix AttributeError / ImportError: module has no attribute '__version__'
         'pyarrow',
-        'zstandard',
         # Exclude massive machine learning / deep learning packages
         'torch', 'torchvision', 'torchaudio',
         'transformers', 'tokenizers', 'safetensors', 'sentence_transformers',

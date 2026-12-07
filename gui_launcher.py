@@ -57,7 +57,25 @@ def _show_fatal_error(error_msg: str) -> None:
     print(f"FATAL ERROR:\n{error_msg}", file=sys.stderr)
 
 
+def _selftest(out_path: str) -> int:
+    """Headless packaging check: exercise pandas CSV/Excel I/O, write result to out_path."""
+    import io
+    try:
+        import pandas as pd
+        pd.read_csv(io.StringIO("wavelength,intensity\n1.0,2.0\n3.0,4.0\n"))
+        buf = io.BytesIO()
+        pd.DataFrame({"a": [1]}).to_excel(buf, index=False)
+        pd.read_excel(io.BytesIO(buf.getvalue()))
+        msg, code = "SELFTEST OK", 0
+    except Exception:
+        msg, code = "SELFTEST FAIL\n" + traceback.format_exc(), 1
+    Path(out_path).write_text(msg, encoding="utf-8")
+    return code
+
+
 if __name__ == "__main__":
+    if "--selftest" in sys.argv:
+        sys.exit(_selftest(sys.argv[sys.argv.index("--selftest") + 1]))
     try:
         from src.gui.main_window import main
         main()
