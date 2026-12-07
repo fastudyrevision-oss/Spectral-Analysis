@@ -18,7 +18,7 @@ if sys.platform == "win32":
     try:
         import ctypes
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(
-            "jfdtech.salibs.1.1.1"
+            "jfdtech.salibs.1.2.0"
         )
     except Exception:
         pass

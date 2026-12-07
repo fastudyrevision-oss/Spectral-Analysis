@@ -164,7 +164,7 @@ def show_about_dialog(parent: QWidget = None) -> None:
     title_layout.setSpacing(4)
     title_lbl = QLabel("SALIBS")
     title_lbl.setStyleSheet(f"font-size: 14pt; font-weight: bold; color: {accent};")
-    version_lbl = QLabel("Version 1.1.1  •  Spectral Analysis for LIBS")
+    version_lbl = QLabel("Version 1.2.0  •  Spectral Analysis for LIBS")
     version_lbl.setStyleSheet(f"font-size: 9pt; color: {text_secondary};")
     publisher_lbl = QLabel("JFD Tech  |  https://www.jfdtech.info")
     publisher_lbl.setStyleSheet(f"font-size: 8.5pt; color: {text_secondary};")

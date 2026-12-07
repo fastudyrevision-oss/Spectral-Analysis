@@ -6,7 +6,7 @@ name: Build Installer
 on:
   push:
     tags:
-      - "v*.*.*"          # v1.1.1 → GitHub Release
+      - "v*.*.*"          # v1.2.0 → GitHub Release
     branches:
       - main              # push to main → artifact only, no release
   pull_request:

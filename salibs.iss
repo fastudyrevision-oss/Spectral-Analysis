@@ -27,7 +27,7 @@
 ; ============================================================================
 
 #define MyAppName      "SALIBS"
-#define MyAppVersion   "1.1.1"
+#define MyAppVersion   "1.2.0"
 #define MyAppPublisher "JFD Tech"
 #define MyAppURL       "https://www.jfdtech.info"
 #define MyAppExeName   "SALIBS.exe"
@@ -156,9 +156,9 @@ Root: HKLM; Subkey: "Software\{#MyAppPublisher}\{#MyAppName}"; \
 ; ── [Icons] ──────────────────────────────────────────────────────────────────
 [Icons]
 Name: "{autoprograms}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; \
-  WorkingDir: "{app}"; IconFilename: "{app}\{#MyAppExeName}"; AppUserModelID: "jfdtech.salibs.1.1.1"
+  WorkingDir: "{app}"; IconFilename: "{app}\{#MyAppExeName}"; AppUserModelID: "jfdtech.salibs.1.2.0"
 Name: "{autodesktop}\{#MyAppName}";  Filename: "{app}\{#MyAppExeName}"; \
-  Tasks: desktopicon; WorkingDir: "{app}"; IconFilename: "{app}\{#MyAppExeName}"; AppUserModelID: "jfdtech.salibs.1.1.1"
+  Tasks: desktopicon; WorkingDir: "{app}"; IconFilename: "{app}\{#MyAppExeName}"; AppUserModelID: "jfdtech.salibs.1.2.0"
 
 ; ── [Run] ────────────────────────────────────────────────────────────────────
 [Run]

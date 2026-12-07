@@ -22,7 +22,7 @@ from .validators import (
     validate_csv_columns
 )
 
-__version__ = "1.1.1"
+__version__ = "1.2.0"
 __author__ = "Spectral Analysis Team"
 
 __all__ = [
